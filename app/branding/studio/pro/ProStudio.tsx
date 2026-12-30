@@ -1,0 +1,215 @@
+"use client";
+
+import {useEffect,useRef,useState,type ChangeEvent,type PointerEvent} from "react";
+import {TEMPLATES,type Scene} from "../garmentTemplates";
+import {prepareGarment,type PreparedGarment} from "../renderer";
+import {validHex} from "../renderMath";
+import {addLayer,blankDesign,clamp01,commit,initialHistory,MAX_LAYERS,moveLayer,placement,redo,removeLayer,replacePresent,undo,updateLayer,type Design,type Layer,type LayerTransform,type Placement,type Side,type TextLayer} from "./designState";
+import {decodeArtwork,downloadCanvas,renderPro} from "./proRenderer";
+import styles from "./ProStudio.module.css";
+
+const SIDES=["front","back"] as const;
+const COLORS=["#FFFFFF","#171717","#78716C","#172554","#2563EB","#166534","#D4AF37","#DC2626","#F472B6","#7C2D12"];
+const ENVIRONMENTS=[["heritage","Heritage lifestyle"],["#e9e5df","Neutral flat lay"],["#252528","Dark flat lay"],["#ffffff","White flat lay"],["transparent","Transparent flat lay"]];
+const PRESETS:{id:Placement;label:string}[]=[{id:"center",label:"Centre chest"},{id:"left",label:"Left chest"},{id:"right",label:"Right chest"},{id:"upper",label:"Upper centre"},{id:"full",label:"Full print"}];
+type Assets=Record<Scene,Record<Side,PreparedGarment>>;
+type RenderCache={canvas:HTMLCanvasElement;asset:PreparedGarment;layers:Layer[];color:string;background:string};
+
+export function ProStudio(){
+  const [history,setHistory]=useState(()=>initialHistory(blankDesign()));
+  const design=history.present;
+  const [side,setSide]=useState<Side>("front");
+  const [background,setBackground]=useState("heritage");
+  const scene:Scene=background==="heritage"?"heritage":"flat";
+  const template=TEMPLATES[scene],view=template.views[side];
+  const [size,setSize]=useState("L");
+  const [selected,setSelected]=useState<Record<Side,string>>({front:"",back:""});
+  const layers=design[side];
+  const active=layers.find(l=>l.id===selected[side])??layers[layers.length-1];
+  const [hex,setHex]=useState<string|null>(null);
+  const [zoom,setZoom]=useState(100);
+  const [guide,setGuide]=useState(false);
+  const [assets,setAssets]=useState<Assets|null>(null);
+  const [assetError,setAssetError]=useState("");
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState<Record<Side,boolean>>({front:false,back:false});
+  const [exporting,setExporting]=useState(false);
+  const [textDraft,setTextDraft]=useState("");
+  const stage=useRef<HTMLCanvasElement>(null),frontThumb=useRef<HTMLCanvasElement>(null),backThumb=useRef<HTMLCanvasElement>(null);
+  const cache=useRef<Partial<Record<Side,RenderCache>>>({});
+  const drag=useRef<{pointer:number;side:Side;id:string;dx:number;dy:number;changed:boolean}|null>(null);
+  const sequence=useRef(0),mounted=useRef(false);
+
+  useEffect(()=>{
+    mounted.current=true;let cancelled=false;
+    async function init(){
+      try{
+        const load=(kind:Scene)=>Promise.all(SIDES.map(s=>prepareGarment(TEMPLATES[kind].views[s].image,TEMPLATES[kind].views[s].mask,kind==="heritage")));
+        const [[hf,hb],[ff,fb]]=await Promise.all([load("heritage"),load("flat")]);
+        if(!cancelled)setAssets({heritage:{front:hf,back:hb},flat:{front:ff,back:fb}});
+      }catch{if(!cancelled)setAssetError("Garment files could not be loaded. Check the installed Heritage and flat-lay assets.");}
+    }
+    void init();
+    return ()=>{cancelled=true;mounted.current=false;cache.current={};};
+  },[]);
+
+  useEffect(()=>{
+    if(!assets)return;
+    const frame=requestAnimationFrame(()=>{
+      try{
+        for(const s of SIDES){
+          const asset=assets[scene][s],list=design[s],old=cache.current[s];
+          if(!old||old.asset!==asset||old.layers!==list||old.color!==design.color||old.background!==background){
+            const canvas=old?.canvas??document.createElement("canvas");
+            renderPro(canvas,asset,{color:design.color,background,area:template.views[s].area,layers:list});
+            cache.current[s]={canvas,asset,layers:list,color:design.color,background};
+          }
+          const rendered=cache.current[s]?.canvas,thumb=s==="front"?frontThumb.current:backThumb.current;
+          if(rendered&&thumb){
+            thumb.width=112;thumb.height=Math.round(112*rendered.height/rendered.width);
+            const ctx=thumb.getContext("2d");ctx?.drawImage(rendered,0,0,thumb.width,thumb.height);
+          }
+        }
+        const source=cache.current[side]?.canvas,output=stage.current;
+        if(source&&output){output.width=source.width;output.height=source.height;output.getContext("2d")?.drawImage(source,0,0);}
+        setAssetError("");
+      }catch(e){setAssetError(e instanceof Error?e.message:"Render failed.");}
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[assets,scene,template,design,side,background]);
+
+  function change(fn:(d:Design)=>Design,record=true){setHistory(h=>record?commit(h,fn(h.present)):replacePresent(h,fn(h.present)));}
+  function chooseColor(value:string){if(validHex(value)){setHex(null);change(d=>d.color===value.toUpperCase()?d:{...d,color:value.toUpperCase()});}}
+  function selectLayer(id:string,s:Side=side){setSelected(p=>({...p,[s]:id}));}
+  function setView(s:Side){drag.current=null;setSide(s);}
+  function editTransform(patch:Partial<LayerTransform>){if(active)change(d=>updateLayer(d,side,active.id,l=>({...l,...patch})));}
+  function editText(patch:Partial<TextLayer["style"]>){if(active?.kind==="text")change(d=>updateLayer(d,side,active.id,l=>l.kind==="text"?{...l,style:{...l.style,...patch}}:l));}
+  function applyPreset(p:Placement){editTransform({...placement(p),opacity:active?.opacity??100});}
+  function append(layer:Layer,target:Side){change(d=>addLayer(d,target,layer));selectLayer(layer.id,target);}
+  function makeID(){return "layer-"+(++sequence.current);}
+  function addText(){
+    if(layers.length>=MAX_LAYERS||busy[side])return;
+    const text=textDraft.trim().slice(0,120);if(!text){setError("Enter text before adding a text layer.");return;}
+    append({id:makeID(),kind:"text",label:"Text",style:{text,font:"sans-serif",ink:"#202020",bold:true},...placement("center")},side);
+    setTextDraft("");setError("");
+  }
+  async function upload(e:ChangeEvent<HTMLInputElement>){
+    const file=e.target.files?.[0];e.target.value="";
+    const target=side;if(!file||busy[target]||design[target].length>=MAX_LAYERS)return;
+    setBusy(p=>({...p,[target]:true}));setError("");
+    try{
+      const image=await decodeArtwork(file);
+      if(mounted.current)append({id:makeID(),kind:"image",label:file.name.slice(0,80),image,...placement("center")},target);
+    }catch(e){if(mounted.current)setError(e instanceof Error?e.message:"Upload failed.");}
+    finally{if(mounted.current)setBusy(p=>({...p,[target]:false}));}
+  }
+  function point(e:PointerEvent<HTMLCanvasElement>){
+    const bounds=e.currentTarget.getBoundingClientRect(),area=view.area;
+    return {x:((e.clientX-bounds.left)/bounds.width*100-area.x)/area.width,y:((e.clientY-bounds.top)/bounds.height*100-area.y)/area.height};
+  }
+  function pointerDown(e:PointerEvent<HTMLCanvasElement>){
+    if(!active||e.button!==0||drag.current)return;
+    const p=point(e);if(p.x<0||p.x>1||p.y<0||p.y>1)return;
+    drag.current={pointer:e.pointerId,side,id:active.id,dx:active.x-p.x,dy:active.y-p.y,changed:false};
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function pointerMove(e:PointerEvent<HTMLCanvasElement>){
+    const d=drag.current;if(!d||d.pointer!==e.pointerId||d.side!==side)return;
+    const p=point(e),x=clamp01(p.x+d.dx),y=clamp01(p.y+d.dy);
+    const first=!d.changed;d.changed=true;
+    change(state=>updateLayer(state,d.side,d.id,l=>({...l,x,y})),first);
+  }
+  function pointerEnd(e:PointerEvent<HTMLCanvasElement>){if(drag.current?.pointer===e.pointerId)drag.current=null;}
+  function doUndo(){drag.current=null;setHex(null);setHistory(undo);}
+  function doRedo(){drag.current=null;setHex(null);setHistory(redo);}
+  async function exportDesign(pair:boolean){
+    if(!assets||exporting||assetError)return;setExporting(true);setError("");
+    try{
+      const render=(s:Side)=>{const c=document.createElement("canvas");renderPro(c,assets[scene][s],{color:design.color,background,area:template.views[s].area,layers:design[s]});return c;};
+      let output:HTMLCanvasElement;
+      if(pair){
+        const f=render("front"),b=render("back");output=document.createElement("canvas");output.width=f.width+b.width;output.height=Math.max(f.height,b.height);
+        const ctx=output.getContext("2d");if(!ctx)throw Error("Canvas unavailable.");ctx.drawImage(f,0,0);ctx.drawImage(b,f.width,0);
+      }else output=render(side);
+      await downloadCanvas(output,"TLA-"+template.id+"-"+(pair?"front-back":side)+"-"+size+"-"+design.color.slice(1)+".png");
+    }catch(e){setError(e instanceof Error?e.message:"Export failed.");}
+    finally{setExporting(false);}
+  }
+  const zoomWidth="min("+zoom+"%, "+(zoom*(scene==="heritage"?.54:.72))+"vh, "+(zoom*(scene==="heritage"?5.85:7.8))+"px)";
+  const blocked=!assets||!!assetError||exporting||busy.front||busy.back;
+  const activeIndex=layers.findIndex(l=>l.id===active?.id);
+
+  return <main className={styles.shell}>
+    <header className={styles.header}>
+      <div><p className={styles.brand}>THE LEGENDARY AFRICANS</p><h1>Heritage Design Studio</h1></div>
+      <div className={styles.actions}>
+        <a href="/branding/studio">Classic editor</a>
+        <button type="button" onClick={doUndo} disabled={!history.past.length}>Undo</button>
+        <button type="button" onClick={doRedo} disabled={!history.future.length}>Redo</button>
+        <button type="button" disabled={blocked} onClick={()=>void exportDesign(false)}>Download {side}</button>
+        <button className={styles.primary} type="button" disabled={blocked} onClick={()=>void exportDesign(true)}>{exporting?"Exporting...":"Download both"}</button>
+      </div>
+    </header>
+    <div className={styles.workspace}>
+      <aside className={styles.panel}>
+        <h2>Garment</h2><strong>{template.name}</strong>
+        <label htmlFor="pro-size">Size</label><select id="pro-size" value={size} onChange={e=>setSize(e.target.value)}>{template.sizes.map(s=><option key={s}>{s}</option>)}</select>
+        <label htmlFor="pro-hex">Fabric colour</label>
+        <div className={styles.colorRow}><input type="color" aria-label="Garment colour" value={design.color} onChange={e=>chooseColor(e.target.value)}/><input id="pro-hex" value={hex??design.color} maxLength={7} onChange={e=>{setHex(e.target.value);if(validHex(e.target.value))chooseColor(e.target.value);}} onBlur={()=>setHex(null)}/></div>
+        <div className={styles.swatches}>{COLORS.map(c=><button key={c} type="button" aria-label={"Fabric "+c} aria-pressed={design.color===c} style={{background:c}} onClick={()=>chooseColor(c)}/>)}</div>
+        <label htmlFor="pro-scene">Environment</label><select id="pro-scene" value={background} onChange={e=>{drag.current=null;setBackground(e.target.value);setZoom(100);}}>{ENVIRONMENTS.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
+        <p className={styles.hint}>Select white to retain the original ivory fabric. Size is a preference; physical fit is unchanged.</p>
+        <h2>Views</h2>
+        <div className={styles.thumbnails}>
+          <button type="button" aria-pressed={side==="front"} onClick={()=>setView("front")}><canvas ref={frontThumb} aria-hidden="true"/><span>Front</span></button>
+          <button type="button" aria-pressed={side==="back"} onClick={()=>setView("back")}><canvas ref={backThumb} aria-hidden="true"/><span>Back</span></button>
+        </div>
+      </aside>
+      <section className={styles.preview} aria-label="Mockup preview">
+        <div className={styles.toolbar}>
+          <div className={styles.tabs}>{SIDES.map(s=><button key={s} type="button" aria-pressed={side===s} onClick={()=>setView(s)}>{s==="front"?"Front":"Back"}</button>)}</div>
+          <div className={styles.zoom}>
+            <button type="button" disabled={zoom===100} aria-label="Zoom out" onClick={()=>setZoom(z=>Math.max(100,z-25))}>-</button><span>{zoom}%</span>
+            <button type="button" disabled={zoom===200} aria-label="Zoom in" onClick={()=>setZoom(z=>Math.min(200,z+25))}>+</button><button type="button" onClick={()=>setZoom(100)}>Fit</button>
+          </div>
+          <label className={styles.check}><input type="checkbox" checked={guide} onChange={e=>setGuide(e.target.checked)}/> Print guide</label>
+        </div>
+        <div className={styles.viewport}>
+          <div className={styles.stage} style={{aspectRatio:template.width+" / "+template.height,width:zoomWidth}}>
+            <canvas ref={stage} width={template.width} height={template.height} aria-label={side+" custom garment"} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onLostPointerCapture={pointerEnd}/>
+            {guide&&assets&&<div className={styles.guide} style={{left:view.area.x+"%",top:view.area.y+"%",width:view.area.width+"%",height:view.area.height+"%"}}/>}
+            {!assets&&!assetError&&<div className={styles.status}>Preparing garments...</div>}
+            {assetError&&<div role="alert" className={styles.status}>{assetError}</div>}
+          </div>
+        </div>
+        <p className={styles.hint}>Select a layer, then drag in the printable area. The print guide is not included in exports.</p>
+        {error&&<p role="alert" className={styles.error}>{error}</p>}
+      </section>
+      <aside className={styles.panel}>
+        <h2>{side==="front"?"Front":"Back"} design <small>{layers.length}/{MAX_LAYERS}</small></h2>
+        <label htmlFor="pro-upload">Add artwork</label><input id="pro-upload" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy[side]||layers.length>=MAX_LAYERS} onChange={upload}/>
+        <p className={styles.hint}>PNG, JPEG, WebP. Max 10 MB.</p>
+        <label htmlFor="pro-text">Add text</label><textarea id="pro-text" value={textDraft} maxLength={120} rows={2} placeholder="Type your design" onChange={e=>setTextDraft(e.target.value.split("\n").slice(0,4).join("\n"))}/>
+        <button type="button" onClick={addText} disabled={layers.length>=MAX_LAYERS||busy[side]||!textDraft.trim()}>Add text layer</button>
+        <h3>Layers</h3>
+        {layers.length===0?<div className={styles.empty}>Add artwork or text to start.</div>:<div className={styles.layers}>{[...layers].reverse().map(l=><button key={l.id} type="button" aria-pressed={active?.id===l.id} onClick={()=>selectLayer(l.id)}><span>{l.kind==="text"?"T":"IMG"}</span><span>{l.kind==="text"?l.style.text:l.label}</span></button>)}</div>}
+        {active&&<>
+          <div className={styles.layerActions}><button type="button" disabled={activeIndex===layers.length-1} onClick={()=>change(d=>moveLayer(d,side,active.id,1))}>Raise</button><button type="button" disabled={activeIndex===0} onClick={()=>change(d=>moveLayer(d,side,active.id,-1))}>Lower</button><button type="button" onClick={()=>change(d=>removeLayer(d,side,active.id))}>Remove</button></div>
+          {active.kind==="text"&&<>
+            <label htmlFor="edit-text">Edit text</label><textarea id="edit-text" rows={2} maxLength={120} value={active.style.text} onChange={e=>editText({text:e.target.value.split("\n").slice(0,4).join("\n")})}/>
+            <div className={styles.colorRow}><select aria-label="Text font" value={active.style.font} onChange={e=>editText({font:e.target.value as TextLayer["style"]["font"]})}><option value="sans-serif">Sans</option><option value="serif">Serif</option><option value="monospace">Mono</option></select><input type="color" aria-label="Text ink colour" value={active.style.ink} onChange={e=>editText({ink:e.target.value})}/></div>
+            <label className={styles.check}><input type="checkbox" checked={active.style.bold} onChange={e=>editText({bold:e.target.checked})}/> Bold text</label>
+          </>}
+          <h3>Placement</h3><div className={styles.presets}>{PRESETS.filter(p=>side==="front"||!(p.id==="left"||p.id==="right")).map(p=><button type="button" key={p.id} onClick={()=>applyPreset(p.id)}>{p.id==="center"&&side==="back"?"Centre back":p.label}</button>)}</div>
+          <div className={styles.sliders}>
+            {([{key:"scale",label:"Size",min:5,max:100,unit:"%"},{key:"rotation",label:"Rotation",min:-180,max:180,unit:" deg"},{key:"opacity",label:"Opacity",min:0,max:100,unit:"%"},{key:"x",label:"Horizontal",min:0,max:100,unit:"%"},{key:"y",label:"Vertical",min:0,max:100,unit:"%"}] as const).map(f=>{
+              const normalized=f.key==="x"||f.key==="y";const value=normalized?Math.round(active[f.key]*100):active[f.key];
+              return <div key={f.key}><label htmlFor={"pro-"+f.key}>{f.label}<span>{value}{f.unit}</span></label><input id={"pro-"+f.key} type="range" min={f.min} max={f.max} value={value} onChange={e=>editTransform({[f.key]:Number(e.target.value)/(normalized?100:1)})}/></div>;
+            })}
+          </div>
+          <button type="button" onClick={()=>editTransform(placement("center"))}>Reset placement</button>
+        </>}
+      </aside>
+    </div>
+  </main>;
+}
