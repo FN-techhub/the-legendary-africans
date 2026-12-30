@@ -1,7 +1,8 @@
 "use client";
 
 import {useEffect,useRef,useState,type ChangeEvent,type PointerEvent} from "react";
-import {TEMPLATES,type Scene} from "../garmentTemplates";
+import type {Scene} from "../garmentTemplates";
+import {DEFAULT_PRODUCT,PRODUCTS,defaultSize,findProduct} from "./collection";
 import {prepareGarment,type PreparedGarment} from "../renderer";
 import {validHex} from "../renderMath";
 import {addLayer,blankDesign,clamp01,commit,initialHistory,MAX_LAYERS,moveLayer,placement,redo,removeLayer,replacePresent,undo,updateLayer,type Design,type Layer,type LayerTransform,type Placement,type Side,type TextLayer} from "./designState";
@@ -21,7 +22,9 @@ export function ProStudio(){
   const [side,setSide]=useState<Side>("front");
   const [background,setBackground]=useState("heritage");
   const scene:Scene=background==="heritage"?"heritage":"flat";
-  const template=TEMPLATES[scene],view=template.views[side];
+  const [productId,setProductId]=useState(DEFAULT_PRODUCT.id);
+  const product=findProduct(productId);
+  const template=product.scenes[scene],view=template.views[side];
   const [size,setSize]=useState("L");
   const [selected,setSelected]=useState<Record<Side,string>>({front:"",back:""});
   const layers=design[side];
@@ -29,7 +32,8 @@ export function ProStudio(){
   const [hex,setHex]=useState<string|null>(null);
   const [zoom,setZoom]=useState(100);
   const [guide,setGuide]=useState(false);
-  const [assets,setAssets]=useState<Assets|null>(null);
+  const [loaded,setLoaded]=useState<{id:string;assets:Assets}|null>(null);
+  const assets=loaded?.id===productId?loaded.assets:null;
   const [assetError,setAssetError]=useState("");
   const [error,setError]=useState("");
   const [busy,setBusy]=useState<Record<Side,boolean>>({front:false,back:false});
@@ -41,17 +45,21 @@ export function ProStudio(){
   const sequence=useRef(0),mounted=useRef(false);
 
   useEffect(()=>{
-    mounted.current=true;let cancelled=false;
+    mounted.current=true;return ()=>{mounted.current=false;};
+  },[]);
+
+  useEffect(()=>{
+    let cancelled=false;setAssetError("");setLoaded(null);cache.current={};
     async function init(){
       try{
-        const load=(kind:Scene)=>Promise.all(SIDES.map(s=>prepareGarment(TEMPLATES[kind].views[s].image,TEMPLATES[kind].views[s].mask,kind==="heritage")));
+        const load=(kind:Scene)=>Promise.all(SIDES.map(s=>prepareGarment(product.scenes[kind].views[s].image,product.scenes[kind].views[s].mask,kind==="heritage")));
         const [[hf,hb],[ff,fb]]=await Promise.all([load("heritage"),load("flat")]);
-        if(!cancelled)setAssets({heritage:{front:hf,back:hb},flat:{front:ff,back:fb}});
+        if(!cancelled)setLoaded({id:product.id,assets:{heritage:{front:hf,back:hb},flat:{front:ff,back:fb}}});
       }catch{if(!cancelled)setAssetError("Garment files could not be loaded. Check the installed Heritage and flat-lay assets.");}
     }
     void init();
-    return ()=>{cancelled=true;mounted.current=false;cache.current={};};
-  },[]);
+    return ()=>{cancelled=true;};
+  },[product]);
 
   useEffect(()=>{
     if(!assets)return;
@@ -82,6 +90,10 @@ export function ProStudio(){
   function chooseColor(value:string){if(validHex(value)){setHex(null);change(d=>d.color===value.toUpperCase()?d:{...d,color:value.toUpperCase()});}}
   function selectLayer(id:string,s:Side=side){setSelected(p=>({...p,[s]:id}));}
   function setView(s:Side){drag.current=null;setSide(s);}
+  function chooseProduct(id:string){
+    if(id===productId)return;
+    const next=findProduct(id);drag.current=null;setAssetError("");setError("");setLoaded(null);setProductId(next.id);setSize(defaultSize(next));setZoom(100);
+  }
   function editTransform(patch:Partial<LayerTransform>){if(active)change(d=>updateLayer(d,side,active.id,l=>({...l,...patch})));}
   function editText(patch:Partial<TextLayer["style"]>){if(active?.kind==="text")change(d=>updateLayer(d,side,active.id,l=>l.kind==="text"?{...l,style:{...l.style,...patch}}:l));}
   function applyPreset(p:Placement){editTransform({...placement(p),opacity:active?.opacity??100});}
@@ -108,7 +120,7 @@ export function ProStudio(){
     return {x:((e.clientX-bounds.left)/bounds.width*100-area.x)/area.width,y:((e.clientY-bounds.top)/bounds.height*100-area.y)/area.height};
   }
   function pointerDown(e:PointerEvent<HTMLCanvasElement>){
-    if(!active||e.button!==0||drag.current)return;
+    if(!assets||assetError||!active||e.button!==0||drag.current)return;
     const p=point(e);if(p.x<0||p.x>1||p.y<0||p.y>1)return;
     drag.current={pointer:e.pointerId,side,id:active.id,dx:active.x-p.x,dy:active.y-p.y,changed:false};
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -152,17 +164,19 @@ export function ProStudio(){
     </header>
     <div className={styles.workspace}>
       <aside className={styles.panel}>
-        <h2>Garment</h2><strong>{template.name}</strong>
+        <h2>Garment</h2><label htmlFor="pro-product">Product</label>
+        <select id="pro-product" value={productId} onChange={e=>chooseProduct(e.target.value)} disabled={exporting}>{["Tops","Hoodies","Accessories"].map(group=><optgroup key={group} label={group}>{PRODUCTS.filter(p=>p.group===group).map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>)}</select>
+        <p className={styles.hint}>Your front and back designs carry across products. Placement scales to each print area.</p>
         <label htmlFor="pro-size">Size</label><select id="pro-size" value={size} onChange={e=>setSize(e.target.value)}>{template.sizes.map(s=><option key={s}>{s}</option>)}</select>
         <label htmlFor="pro-hex">Fabric colour</label>
         <div className={styles.colorRow}><input type="color" aria-label="Garment colour" value={design.color} onChange={e=>chooseColor(e.target.value)}/><input id="pro-hex" value={hex??design.color} maxLength={7} onChange={e=>{setHex(e.target.value);if(validHex(e.target.value))chooseColor(e.target.value);}} onBlur={()=>setHex(null)}/></div>
         <div className={styles.swatches}>{COLORS.map(c=><button key={c} type="button" aria-label={"Fabric "+c} aria-pressed={design.color===c} style={{background:c}} onClick={()=>chooseColor(c)}/>)}</div>
         <label htmlFor="pro-scene">Environment</label><select id="pro-scene" value={background} onChange={e=>{drag.current=null;setBackground(e.target.value);setZoom(100);}}>{ENVIRONMENTS.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
-        <p className={styles.hint}>Select white to retain the original ivory fabric. Size is a preference; physical fit is unchanged.</p>
+        <p className={styles.hint}>Select white to retain the original ivory fabric in Heritage scenes. Size is a preference; physical fit is unchanged.</p>
         <h2>Views</h2>
         <div className={styles.thumbnails}>
-          <button type="button" aria-pressed={side==="front"} onClick={()=>setView("front")}><canvas ref={frontThumb} aria-hidden="true"/><span>Front</span></button>
-          <button type="button" aria-pressed={side==="back"} onClick={()=>setView("back")}><canvas ref={backThumb} aria-hidden="true"/><span>Back</span></button>
+          <button type="button" aria-pressed={side==="front"} onClick={()=>setView("front")}><canvas ref={frontThumb} aria-hidden="true" style={{visibility:assets?"visible":"hidden"}}/><span>Front</span></button>
+          <button type="button" aria-pressed={side==="back"} onClick={()=>setView("back")}><canvas ref={backThumb} aria-hidden="true" style={{visibility:assets?"visible":"hidden"}}/><span>Back</span></button>
         </div>
       </aside>
       <section className={styles.preview} aria-label="Mockup preview">
@@ -200,7 +214,7 @@ export function ProStudio(){
             <div className={styles.colorRow}><select aria-label="Text font" value={active.style.font} onChange={e=>editText({font:e.target.value as TextLayer["style"]["font"]})}><option value="sans-serif">Sans</option><option value="serif">Serif</option><option value="monospace">Mono</option></select><input type="color" aria-label="Text ink colour" value={active.style.ink} onChange={e=>editText({ink:e.target.value})}/></div>
             <label className={styles.check}><input type="checkbox" checked={active.style.bold} onChange={e=>editText({bold:e.target.checked})}/> Bold text</label>
           </>}
-          <h3>Placement</h3><div className={styles.presets}>{PRESETS.filter(p=>side==="front"||!(p.id==="left"||p.id==="right")).map(p=><button type="button" key={p.id} onClick={()=>applyPreset(p.id)}>{p.id==="center"&&side==="back"?"Centre back":p.label}</button>)}</div>
+          <h3>Placement</h3><div className={styles.presets}>{PRESETS.filter(p=>(side==="front"&&product.presets==="chest")||!(p.id==="left"||p.id==="right")).map(p=><button type="button" key={p.id} onClick={()=>applyPreset(p.id)}>{p.id==="center"?(product.presets==="area"?"Centre print":side==="back"?"Centre back":p.label):p.label}</button>)}</div>
           <div className={styles.sliders}>
             {([{key:"scale",label:"Size",min:5,max:100,unit:"%"},{key:"rotation",label:"Rotation",min:-180,max:180,unit:" deg"},{key:"opacity",label:"Opacity",min:0,max:100,unit:"%"},{key:"x",label:"Horizontal",min:0,max:100,unit:"%"},{key:"y",label:"Vertical",min:0,max:100,unit:"%"}] as const).map(f=>{
               const normalized=f.key==="x"||f.key==="y";const value=normalized?Math.round(active[f.key]*100):active[f.key];
