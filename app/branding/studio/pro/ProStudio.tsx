@@ -8,6 +8,11 @@ import {validHex} from "../renderMath";
 import {addLayer,blankDesign,clamp01,commit,initialHistory,MAX_LAYERS,moveLayer,placement,redo,removeLayer,replacePresent,undo,updateLayer,type Design,type Layer,type LayerTransform,type Placement,type Side,type TextLayer} from "./designState";
 import {decodeArtwork,downloadCanvas,renderPro} from "./proRenderer";
 import styles from "./ProStudio.module.css";
+import commerce from "./Commerce.module.css";
+import {CommercePanel} from "./CommercePanel";
+import {blankOrder,type OrderDraft} from "./commerceModel";
+import {MAX_PROJECT_BYTES} from "./projectFormat";
+import {parseProject,projectJSON,readLocal,saveBlob,saveLocal,snapshotProject} from "./projectIO";
 
 const SIDES=["front","back"] as const;
 const COLORS=["#FFFFFF","#171717","#78716C","#172554","#2563EB","#166534","#D4AF37","#DC2626","#F472B6","#7C2D12"];
@@ -39,6 +44,11 @@ export function ProStudio(){
   const [busy,setBusy]=useState<Record<Side,boolean>>({front:false,back:false});
   const [exporting,setExporting]=useState(false);
   const [textDraft,setTextDraft]=useState("");
+  const [projectName,setProjectName]=useState("Untitled design");
+  const [order,setOrder]=useState<OrderDraft>(blankOrder);
+  const [projectBusy,setProjectBusy]=useState(false);
+  const [projectMessage,setProjectMessage]=useState("");
+  const projectInput=useRef<HTMLInputElement>(null);
   const stage=useRef<HTMLCanvasElement>(null),frontThumb=useRef<HTMLCanvasElement>(null),backThumb=useRef<HTMLCanvasElement>(null);
   const cache=useRef<Partial<Record<Side,RenderCache>>>({});
   const drag=useRef<{pointer:number;side:Side;id:string;dx:number;dy:number;changed:boolean}|null>(null);
@@ -92,13 +102,13 @@ export function ProStudio(){
   function setView(s:Side){drag.current=null;setSide(s);}
   function chooseProduct(id:string){
     if(id===productId)return;
-    const next=findProduct(id);drag.current=null;setAssetError("");setError("");setLoaded(null);setProductId(next.id);setSize(defaultSize(next));setZoom(100);
+    const next=findProduct(id);drag.current=null;setAssetError("");setError("");setLoaded(null);setProductId(next.id);setSize(defaultSize(next));setZoom(100);setOrder(blankOrder());
   }
   function editTransform(patch:Partial<LayerTransform>){if(active)change(d=>updateLayer(d,side,active.id,l=>({...l,...patch})));}
   function editText(patch:Partial<TextLayer["style"]>){if(active?.kind==="text")change(d=>updateLayer(d,side,active.id,l=>l.kind==="text"?{...l,style:{...l.style,...patch}}:l));}
   function applyPreset(p:Placement){editTransform({...placement(p),opacity:active?.opacity??100});}
   function append(layer:Layer,target:Side){change(d=>addLayer(d,target,layer));selectLayer(layer.id,target);}
-  function makeID(){return "layer-"+(++sequence.current);}
+  function makeID(){return "layer-"+(globalThis.crypto?.randomUUID?.()??Date.now()+"-"+(++sequence.current));}
   function addText(){
     if(layers.length>=MAX_LAYERS||busy[side])return;
     const text=textDraft.trim().slice(0,120);if(!text){setError("Enter text before adding a text layer.");return;}
@@ -147,12 +157,52 @@ export function ProStudio(){
     }catch(e){setError(e instanceof Error?e.message:"Export failed.");}
     finally{setExporting(false);}
   }
+  async function saveProject(local:boolean){
+    if(projectBusy||busy.front||busy.back||exporting)return;
+    setProjectBusy(true);setProjectMessage("");
+    try{
+      const name=projectName.trim()||"Untitled design";
+      const snapshot=snapshotProject({name,productId,size,background,order},design);
+      const data=projectJSON(snapshot);
+      if(local){await saveLocal(data);setProjectMessage("Saved latest design to this browser. Download a project file for a portable backup.");}
+      else{saveBlob(new Blob([data],{type:"application/json"}),"TLA-design.tla.json");setProjectMessage("Editable design downloaded.");}
+    }catch(e){setProjectMessage(e instanceof Error?e.message:"Unable to save project.");}
+    finally{setProjectBusy(false);}
+  }
+  async function openProject(file?:File){
+    if(projectBusy||busy.front||busy.back||exporting)return;
+    if(!window.confirm("Open a saved design? This replaces the current design and order draft. Save your changes first."))return;
+    setProjectBusy(true);setProjectMessage("");
+    try{
+      if(file&&file.size>MAX_PROJECT_BYTES)throw Error("Project exceeds 48 MB.");
+      const {project,design:restored}=await parseProject(file?await file.text():await readLocal());
+      if(!mounted.current)return;
+      drag.current=null;setHistory(initialHistory(restored));setSelected({front:"",back:""});setSide("front");setHex(null);setTextDraft("");setError("");setZoom(100);
+      if(project.productId!==productId){setLoaded(null);setAssetError("");setProductId(project.productId);}
+      setSize(project.size);setBackground(project.background);setProjectName(project.name);setOrder(project.order);
+      setProjectMessage("Saved design opened. Front and back artwork and order draft restored.");
+    }catch(e){setProjectMessage(e instanceof Error?e.message:"Unable to open project.");}
+    finally{setProjectBusy(false);}
+  }
+  function quoteMockups(){
+    if(!assets||assetError)throw Error("Wait until the mockup is ready.");
+    const render=(s:Side)=>{
+      const c=document.createElement("canvas");
+      renderPro(c,assets[scene][s],{color:design.color,background,area:template.views[s].area,layers:design[s]});
+      const thumbnail=document.createElement("canvas");thumbnail.width=400;thumbnail.height=Math.round(c.height/c.width*400);
+      const ctx=thumbnail.getContext("2d");if(!ctx)throw Error("Canvas unavailable.");
+      ctx.fillStyle="#ffffff";ctx.fillRect(0,0,thumbnail.width,thumbnail.height);ctx.drawImage(c,0,0,thumbnail.width,thumbnail.height);
+      return thumbnail.toDataURL("image/jpeg",.87);
+    };
+    return {front:render("front"),back:render("back")};
+  }
+  const projectBlocked=projectBusy||busy.front||busy.back||exporting;
   const zoomWidth="min("+zoom+"%, "+(zoom*(scene==="heritage"?.54:.72))+"vh, "+(zoom*(scene==="heritage"?5.85:7.8))+"px)";
   const blocked=!assets||!!assetError||exporting||busy.front||busy.back;
   const activeIndex=layers.findIndex(l=>l.id===active?.id);
 
   return <main className={styles.shell}>
-    <header className={styles.header}>
+    <header className={styles.header} inert={projectBusy}>
       <div><p className={styles.brand}>THE LEGENDARY AFRICANS</p><h1>Heritage Design Studio</h1></div>
       <div className={styles.actions}>
         <a href="/branding/studio">Classic editor</a>
@@ -162,7 +212,18 @@ export function ProStudio(){
         <button className={styles.primary} type="button" disabled={blocked} onClick={()=>void exportDesign(true)}>{exporting?"Exporting...":"Download both"}</button>
       </div>
     </header>
-    <div className={styles.workspace}>
+    <div className={commerce.project} aria-label="Design files">
+      <label>Design name<input value={projectName} maxLength={100} onChange={e=>setProjectName(e.target.value)} disabled={projectBusy}/></label>
+      <button type="button" disabled={projectBlocked} onClick={()=>void saveProject(true)}>Save on device</button>
+      <button type="button" disabled={projectBlocked} onClick={()=>void openProject()}>Open last saved</button>
+      <button type="button" disabled={projectBlocked} onClick={()=>void saveProject(false)}>Download design file</button>
+      <button type="button" disabled={projectBlocked} onClick={()=>projectInput.current?.click()}>Open design file</button>
+      <input ref={projectInput} className={commerce.file} type="file" accept=".json,application/json" onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)void openProject(file);}}/>
+      <a href="#tla-order">Prepare order</a>
+      <p>{projectBusy?"Working on design file...":"Local save stays in this browser. Download the editable file to transfer or back up your design."}</p>
+      {projectMessage&&<p role="status">{projectMessage}</p>}
+    </div>
+    <div className={styles.workspace} inert={projectBusy}>
       <aside className={styles.panel}>
         <h2>Garment</h2><label htmlFor="pro-product">Product</label>
         <select id="pro-product" value={productId} onChange={e=>chooseProduct(e.target.value)} disabled={exporting}>{["Tops","Hoodies","Accessories"].map(group=><optgroup key={group} label={group}>{PRODUCTS.filter(p=>p.group===group).map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>)}</select>
@@ -224,6 +285,9 @@ export function ProStudio(){
           <button type="button" onClick={()=>editTransform(placement("center"))}>Reset placement</button>
         </>}
       </aside>
+    </div>
+    <div inert={projectBusy}>
+      <CommercePanel key={productId} product={product.label} sizes={template.sizes} color={design.color} name={projectName.trim()||"Untitled design"} front={design.front.some(l=>l.opacity>0&&(l.kind==="image"||l.style.text.trim().length>0))} back={design.back.some(l=>l.opacity>0&&(l.kind==="image"||l.style.text.trim().length>0))} order={order} setOrder={setOrder} disabled={blocked||projectBusy} mockups={quoteMockups}/>
     </div>
   </main>;
 }
