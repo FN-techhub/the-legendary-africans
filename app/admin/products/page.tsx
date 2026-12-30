@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { checkTlaAdmin } from "../../lib/adminAccess";
 import { supabase } from "../../lib/supabaseClient";
 
 type Product = {
@@ -30,8 +31,8 @@ export default function AdminProducts() {
   const router = useRouter();
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      if (!data.session) {
+    checkTlaAdmin().then((allowed) => {
+      if (!allowed) {
         router.push("/admin/login");
       } else {
         setChecking(false);

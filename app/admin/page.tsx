@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { checkTlaAdmin } from "../lib/adminAccess";
 import { supabase } from "../lib/supabaseClient";
 
 export default function AdminDashboard() {
@@ -9,8 +10,8 @@ export default function AdminDashboard() {
   const router = useRouter();
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      if (!data.session) {
+    checkTlaAdmin().then((allowed) => {
+      if (!allowed) {
         router.push("/admin/login");
       } else {
         setChecking(false);
@@ -51,6 +52,9 @@ export default function AdminDashboard() {
   </Link>
   <Link href="/admin/culture" className="admin-save-btn" style={{ textDecoration: "none", display: "inline-block" }}>
     Manage Culture
+  </Link>
+  <Link href="/admin/branding" className="admin-save-btn" style={{ textDecoration: "none", display: "inline-block" }}>
+    Manage Branding Quotes
   </Link>
   <Link href="/admin/orders" className="admin-save-btn" style={{ textDecoration: "none", display: "inline-block" }}>
     Manage Orders

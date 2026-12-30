@@ -3,6 +3,7 @@ import {useState} from "react";
 import {METHODS,MAX_QUANTITY,escapeHTML,formatKES,isMethod,orderSummary,type OrderDraft} from "./commerceModel";
 import {saveBlob} from "./projectIO";
 import styles from "./Commerce.module.css";
+import {QuoteRequestForm} from "./QuoteRequestForm";
 
 type Props={product:string;sizes:readonly string[];color:string;name:string;front:boolean;back:boolean;order:OrderDraft;setOrder:(o:OrderDraft)=>void;disabled:boolean;mockups:()=>{front:string;back:string}};
 export function CommercePanel({product,sizes,color,name,front,back,order,setOrder,disabled,mockups}:Props){
@@ -36,5 +37,6 @@ export function CommercePanel({product,sizes,color,name,front,back,order,setOrde
       <div className={styles.card}><h3>Indicative rate entry (KES)</h3><p className={styles.hint}>Optional. Enter your own agreed or planning rates; official TLA pricing is not configured.</p>{([{key:"garmentRate",label:"Garment / unit",show:true},{key:"frontRate",label:"Front branding / unit",show:front},{key:"backRate",label:"Back branding / unit",show:back},{key:"setupRate",label:"One-time setup (enter 0 if none)",show:true}] as const).filter(r=>r.show).map(r=><label key={r.key}>{r.label}<input type="text" inputMode="decimal" value={order[r.key]} placeholder="Not specified" onChange={e=>rate(r.key,e.target.value)}/></label>)}</div>
       <div className={styles.card}><h3>Quotation summary</h3>{summary.estimate?<><dl className={styles.totals}><dt>Garments</dt><dd>{formatKES(summary.estimate.garment)}</dd><dt>Front branding</dt><dd>{formatKES(summary.estimate.front)}</dd><dt>Back branding</dt><dd>{formatKES(summary.estimate.back)}</dd><dt>Setup</dt><dd>{formatKES(summary.estimate.setup)}</dd><dt>Estimated total</dt><dd><strong>{formatKES(summary.estimate.total)}</strong></dd></dl><p className={styles.hint}>Excludes unconfirmed taxes and delivery.</p></>:<p>Pricing pending. You can download a request without supplying rates.</p>}<button type="button" disabled={disabled||!summary.validQuantity} onClick={download}>{summary.estimate?"Download estimate":"Download quote request"}</button><p className={styles.hint}>No order or payment is submitted. Final pricing requires TLA confirmation.</p>{notice&&<p role="status">{notice}</p>}</div>
     </div>
+    <QuoteRequestForm order={{product,color,designName:name,sizes:summary.rows,frontMethod:front?order.frontMethod:"Unbranded",backMethod:back?order.backMethod:"Unbranded"}} disabled={disabled||!summary.validQuantity}/>
   </section>;
 }

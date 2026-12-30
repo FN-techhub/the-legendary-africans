@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { checkTlaAdmin } from "../../lib/adminAccess";
 import { supabase } from "../../lib/supabaseClient";
 
 export default function AdminLogin() {
@@ -25,6 +26,12 @@ export default function AdminLogin() {
       setError("Invalid email or password.");
       setLoading(false);
     } else {
+      if (!(await checkTlaAdmin())) {
+        await supabase.auth.signOut();
+        setError("This account is not authorised for TLA administration.");
+        setLoading(false);
+        return;
+      }
       router.push("/admin");
     }
   }
