@@ -19,7 +19,7 @@ export default function Navbar() {
         <Link href="/stories">Stories</Link>
         <Link href="/culture">Culture</Link>
         <Link href="/about">About</Link>
-        <Link href="/branding/studio/pro">Branding</Link>
+        <Link href="/branding/collections">Branding</Link>
         <Link href="/cart" className="navbar-cart">
           Cart
           {totalItems > 0 && (

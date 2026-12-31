@@ -21,16 +21,18 @@ const PRESETS:{id:Placement;label:string}[]=[{id:"center",label:"Centre chest"},
 type Assets=Record<Scene,Record<Side,PreparedGarment>>;
 type RenderCache={canvas:HTMLCanvasElement;asset:PreparedGarment;layers:Layer[];color:string;background:string};
 
-export function ProStudio(){
-  const [history,setHistory]=useState(()=>initialHistory(blankDesign()));
+export type BundleStudioDraft={design:Design;background:string;size:string};
+export type BundleStudioProps={productId:string;artwork:File[];draft?:BundleStudioDraft;onSave:(photos:{front:string;back:string},draft:BundleStudioDraft)=>void;onCancel:()=>void};
+export function ProStudio({bundle}:{bundle?:BundleStudioProps}={}){
+  const [history,setHistory]=useState(()=>initialHistory(bundle?.draft?.design??blankDesign()));
   const design=history.present;
   const [side,setSide]=useState<Side>("front");
-  const [background,setBackground]=useState("heritage");
+  const [background,setBackground]=useState(bundle?.draft?.background??"heritage");
   const scene:Scene=background==="heritage"?"heritage":"flat";
-  const [productId,setProductId]=useState(DEFAULT_PRODUCT.id);
+  const [productId,setProductId]=useState(bundle?.productId??DEFAULT_PRODUCT.id);
   const product=findProduct(productId);
   const template=product.scenes[scene],view=template.views[side];
-  const [size,setSize]=useState("L");
+  const [size,setSize]=useState(bundle?.draft?.size??(bundle?defaultSize(findProduct(bundle.productId)):"L"));
   const [selected,setSelected]=useState<Record<Side,string>>({front:"",back:""});
   const layers=design[side];
   const active=layers.find(l=>l.id===selected[side])??layers[layers.length-1];
@@ -53,6 +55,20 @@ export function ProStudio(){
   const cache=useRef<Partial<Record<Side,RenderCache>>>({});
   const drag=useRef<{pointer:number;side:Side;id:string;dx:number;dy:number;changed:boolean}|null>(null);
   const sequence=useRef(0),mounted=useRef(false);
+  const [bundleLoading,setBundleLoading]=useState(Boolean(bundle&&!bundle.draft&&bundle.artwork.length));
+  useEffect(()=>{
+    if(!bundle||bundle.draft||!bundle.artwork.length)return;
+    let cancelled=false;
+    async function seed(){
+      const files=bundle?.artwork??[];
+      try{
+        const images=await Promise.all(files.slice(0,MAX_LAYERS).map(async(file,i)=>({id:"bundle-art-"+i,kind:"image" as const,label:file.name.slice(0,80),image:await decodeArtwork(file),...placement("center")})));
+        if(!cancelled)setHistory(initialHistory({...blankDesign(),front:images}));
+      }catch{if(!cancelled)setError("Could not open the attached logo in the editor. Your original file remains attached to the enquiry; add a supported image manually.");}
+      finally{if(!cancelled)setBundleLoading(false);}
+    }
+    void seed();return()=>{cancelled=true;};
+  },[bundle]);
 
   useEffect(()=>{
     mounted.current=true;return ()=>{mounted.current=false;};
@@ -196,16 +212,16 @@ export function ProStudio(){
     };
     return {front:render("front"),back:render("back")};
   }
-  const projectBlocked=projectBusy||busy.front||busy.back||exporting;
+  const projectBlocked=projectBusy||busy.front||busy.back||exporting||bundleLoading;
   const zoomWidth="min("+zoom+"%, "+(zoom*(scene==="heritage"?.54:.72))+"vh, "+(zoom*(scene==="heritage"?5.85:7.8))+"px)";
-  const blocked=!assets||!!assetError||exporting||busy.front||busy.back;
+  const blocked=!assets||!!assetError||exporting||busy.front||busy.back||bundleLoading;
   const activeIndex=layers.findIndex(l=>l.id===active?.id);
 
   return <main className={styles.shell}>
     <header className={styles.header} inert={projectBusy}>
       <div><p className={styles.brand}>THE LEGENDARY AFRICANS</p><h1>Heritage Design Studio</h1></div>
       <div className={styles.actions}>
-        <a href="/branding/studio">Classic editor</a>
+        {bundle?<><button type="button" onClick={bundle.onCancel}>Return without saving</button><button type="button" className={styles.primary} disabled={blocked||projectBusy} onClick={()=>{try{bundle.onSave(quoteMockups(),{design,background,size});}catch(e){setError(e instanceof Error?e.message:"Unable to save previews.");}}}>Save design to enquiry</button></>:<a href="/branding/studio">Classic editor</a>}
         <button type="button" onClick={doUndo} disabled={!history.past.length}>Undo</button>
         <button type="button" onClick={doRedo} disabled={!history.future.length}>Redo</button>
         <button type="button" disabled={blocked} onClick={()=>void exportDesign(false)}>Download {side}</button>
@@ -214,19 +230,19 @@ export function ProStudio(){
     </header>
     <div className={commerce.project} aria-label="Design files">
       <label>Design name<input value={projectName} maxLength={100} onChange={e=>setProjectName(e.target.value)} disabled={projectBusy}/></label>
-      <button type="button" disabled={projectBlocked} onClick={()=>void saveProject(true)}>Save on device</button>
-      <button type="button" disabled={projectBlocked} onClick={()=>void openProject()}>Open last saved</button>
+      {!bundle&&<button type="button" disabled={projectBlocked} onClick={()=>void saveProject(true)}>Save on device</button>}
+      {!bundle&&<button type="button" disabled={projectBlocked} onClick={()=>void openProject()}>Open last saved</button>}
       <button type="button" disabled={projectBlocked} onClick={()=>void saveProject(false)}>Download design file</button>
-      <button type="button" disabled={projectBlocked} onClick={()=>projectInput.current?.click()}>Open design file</button>
+      {!bundle&&<button type="button" disabled={projectBlocked} onClick={()=>projectInput.current?.click()}>Open design file</button>}
       <input ref={projectInput} className={commerce.file} type="file" accept=".json,application/json" onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)void openProject(file);}}/>
-      <a href="#tla-order">Prepare order</a>
+      {bundle?<p>{bundleLoading?"Loading attached artwork…":"Save both previews to your collection enquiry. Download the editable design for a permanent local copy."}</p>:<a href="#tla-order">Prepare order</a>}
       <p>{projectBusy?"Working on design file...":"Local save stays in this browser. Download the editable file to transfer or back up your design."}</p>
       {projectMessage&&<p role="status">{projectMessage}</p>}
     </div>
-    <div className={styles.workspace} inert={projectBusy}>
+    <div className={styles.workspace} inert={projectBusy||bundleLoading}>
       <aside className={styles.panel}>
         <h2>Garment</h2><label htmlFor="pro-product">Product</label>
-        <select id="pro-product" value={productId} onChange={e=>chooseProduct(e.target.value)} disabled={exporting}>{["Tops","Hoodies","Accessories"].map(group=><optgroup key={group} label={group}>{PRODUCTS.filter(p=>p.group===group).map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>)}</select>
+        <select id="pro-product" value={productId} onChange={e=>chooseProduct(e.target.value)} disabled={exporting||!!bundle}>{["Tops","Hoodies","Accessories"].map(group=><optgroup key={group} label={group}>{PRODUCTS.filter(p=>p.group===group).map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>)}</select>
         <p className={styles.hint}>Your front and back designs carry across products. Placement scales to each print area.</p>
         <label htmlFor="pro-size">Size</label><select id="pro-size" value={size} onChange={e=>setSize(e.target.value)}>{template.sizes.map(s=><option key={s}>{s}</option>)}</select>
         <label htmlFor="pro-hex">Fabric colour</label>
@@ -286,8 +302,8 @@ export function ProStudio(){
         </>}
       </aside>
     </div>
-    <div inert={projectBusy}>
+    {!bundle&&<div inert={projectBusy}>
       <CommercePanel key={productId} product={product.label} sizes={template.sizes} color={design.color} name={projectName.trim()||"Untitled design"} front={design.front.some(l=>l.opacity>0&&(l.kind==="image"||l.style.text.trim().length>0))} back={design.back.some(l=>l.opacity>0&&(l.kind==="image"||l.style.text.trim().length>0))} order={order} setOrder={setOrder} disabled={blocked||projectBusy} mockups={quoteMockups} editableProject={()=>projectJSON(snapshotProject({name:projectName.trim()||"Untitled design",productId,size,background,order},design))}/>
-    </div>
+    </div>}
   </main>;
 }
