@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {HOMETIME,issuerName,issuerHeader} from "../app/businesses/identity.ts";
+import {bundleDocument} from "../app/admin/branding/bundleQuoteDocument.ts";
+const logo="data:image/jpeg;base64,/9j/AA==";
+const q={quote_id:10,issued_at:"2026-12-31T10:00:00Z",collection:"schools",customer:{name:"Test",email:"test@example.org",phone:""},lines:[],terms:{packageDiscount:0,delivery:0,tax:0,leadDays:7,validDays:8,notes:""},totals:{merchandise:0,branding:0,setup:0,lineDiscount:0,packageDiscount:0,delivery:0,tax:0,total:0},total:0};
+test("historical issuer remains TLA",()=>{assert.equal(issuerName(null),"The Legendary Africans");assert.match(bundleDocument(q,"Schools"),/<h1>The Legendary Africans<\/h1>/);assert.doesNotMatch(bundleDocument(q,"Schools"),/Hometime/);});
+test("new snapshot embeds original logo and contact with no payment details",()=>{const html=bundleDocument({...q,issuer_snapshot:HOMETIME},"Schools",[],logo);assert.match(html,/Hometime Branding Garage/);assert.match(html,/hometimebranding@gmail.com/);assert.match(html,/src="data:image\/jpeg;base64,/);assert.doesNotMatch(html,/516600|0265155001/);});
+test("issuer logo validation fails closed",()=>{assert.throws(()=>bundleDocument({...q,issuer_snapshot:HOMETIME},"Schools"));assert.throws(()=>issuerHeader(HOMETIME,"javascript:alert(1)",s=>s));});
+test("business details are escaped",()=>{const s={...HOMETIME,registeredName:"<script>"};assert.match(bundleDocument({...q,issuer_snapshot:s},"Schools",[],logo),/&lt;script&gt;/);});

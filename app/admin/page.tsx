@@ -6,7 +6,7 @@ import {checkTlaAdmin} from "../lib/adminAccess";
 import {supabase} from "../lib/supabaseClient";
 import styles from "./Business.module.css";
 
-const links=[["Branding requests","Review enquiries, artwork and quotations","/admin/branding"],["Rate cards","Manage garment and printing rates","/admin/pricing"],["Shop orders","Review existing customer orders","/admin/orders"],["Products","Manage shop inventory and listings","/admin/products"],["Music","Manage tracks and releases","/admin/tracks"],["Culture","Manage cultural content","/admin/culture"]] as const;
+const links=[["Business profiles","Manage Hometime identity and private payment details","/admin/businesses"],["Branding requests","Review enquiries, artwork and quotations","/admin/branding"],["Rate cards","Manage garment and printing rates","/admin/pricing"],["Shop orders","Review existing customer orders","/admin/orders"],["Products","Manage shop inventory and listings","/admin/products"],["Music","Manage tracks and releases","/admin/tracks"],["Culture","Manage cultural content","/admin/culture"]] as const;
 export default function AdminDashboard(){
  const router=useRouter(),[allowed,setAllowed]=useState(false),[metrics,setMetrics]=useState<(number|null)[]>([null,null,null,null]),[recent,setRecent]=useState<{id:number;service_type:string|null;status:string|null;quantity:string|null}[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
  async function load(){setBusy(true);setMessage("");

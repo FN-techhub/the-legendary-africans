@@ -5,7 +5,8 @@ export type PriceLine={item:string;label:string;method:string;unit:number;brandi
 export type QuoteTerms={packageDiscount:number;delivery:number;tax:number;leadDays:number;validDays:number;notes:string};
 export type LockedLine=PriceLine&{source:QuoteSource;merchandise:number;brandingTotal:number;total:number};
 export type BundleTotals={merchandise:number;branding:number;setup:number;lineDiscount:number;packageDiscount:number;delivery:number;tax:number;total:number};
-export type IssuedBundle={quote_id:number;issued_at:string;collection:string;customer:{name:string;email:string;phone:string};lines:LockedLine[];terms:QuoteTerms;totals:BundleTotals;total:number};
+import type {BusinessIdentity} from "../../businesses/identity";
+export type IssuedBundle={issuer_snapshot?:BusinessIdentity|null;quote_id:number;issued_at:string;collection:string;customer:{name:string;email:string;phone:string};lines:LockedLine[];terms:QuoteTerms;totals:BundleTotals;total:number};
 export const BUNDLE_METHODS=["Unbranded","Embroidery","DTF transfer","Screen printing","Heat transfer","Sublimation","UV printing","Laser engraving","Digital printing","Vinyl / vehicle branding","Other confirmed method"] as const;
 export function bundleCents(value:string){if(!/^\d{1,7}(\.\d{1,2})?$/.test(value))throw Error("Enter each KES amount, using 0 only when confirmed.");const [w,f=""]=value.split(".");const n=Number(w)*100+Number(f.padEnd(2,"0"));if(n>MAX_BUNDLE_RATE)throw Error("Amount exceeds KES 1,000,000.");return n;}
 const amount=(n:number)=>{if(!Number.isSafeInteger(n)||n<0||n>MAX_BUNDLE_RATE)throw Error("Invalid amount.");return n;};

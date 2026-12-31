@@ -1,5 +1,6 @@
 "use client";
 
+import type {CSSProperties} from "react";
 import {useEffect,useRef,useState} from "react";
 import {AttachmentPreview,BundleArtwork} from "./BundleArtwork";
 import {MAX_ATTACH_BYTES,MAX_FILES,retryWaitSeconds,remainingRetrySeconds,fileMeta,validateAttachments,studioProduct,type Attachment,type Kind} from "./artworkModel";
@@ -8,6 +9,7 @@ import {COLLECTIONS,ITEMS,MAX_BUNDLE_LINES,MAX_BUNDLE_UNITS,addItems,buildBundle
 import {productImage} from "./collectionVisuals";
 import {artworkForStudio,canPreviewArtwork,markStalePreviews,PREVIEWABLE_MIMES} from "./collectionFlow";
 import styles from "./Collections.module.css";
+import {BusinessBrand} from "../../businesses/BusinessBrand";
 
 function ProductPhoto({item,files=[],className}:{item:ItemId;files?:Attachment[];className?:string}){
  const saved=files.find(f=>f.item===item&&f.kind==="front"),src=productImage(item);
@@ -130,9 +132,9 @@ export function CollectionsStorefront(){
    }catch(e){setMessage(e instanceof Error?e.message:"Unable to submit request.");}
    finally{lock.current=false;setBusy(false);}
  }
- return <><main className={styles.shell} hidden={!!studio}>
-   <header className={styles.mast}><a href="/" className={styles.brand}>THE LEGENDARY AFRICANS</a><div><a href="/shop">Shop</a><a className={styles.studioLink} href="/branding/studio/pro">Design studio ↗</a></div></header>
-   <section className={styles.hero}><div className={styles.heroText}><p className={styles.eyebrow}>BRANDING &amp; MERCHANDISE</p><h1>Make your brand<br/><em>unmistakable.</em></h1><p>From school uniforms and corporate kits to celebrations and creator merchandise. Build a collection that speaks for you.</p><div className={styles.actions}><a href="#collections" className={styles.primary}>Explore collections</a><a href="/branding/studio/pro" className={styles.secondary}>Customize a garment</a></div></div><div className={styles.heroArt}><img src="/garments-v2/heritage-tshirt/front.png" alt="Blank premium cotton T-shirt in the TLA Heritage studio"/></div></section>
+ return <><main className={styles.shell} style={{"--gold":"#ffcb05"} as CSSProperties} hidden={!!studio}>
+   <header className={styles.mast}><BusinessBrand/><div><a href="/shop">Shop</a><a className={styles.studioLink} href="/branding/studio/pro">Design studio ↗</a></div></header>
+   <section className={styles.hero}><div className={styles.heroText}><p className={styles.eyebrow}>HOMETIME · BRANDING &amp; MERCHANDISE</p><h1>Make your brand<br/><em style={{color:"#ffcb05"}}>unmistakable.</em></h1><p>From school uniforms and corporate kits to celebrations and creator merchandise. Build a collection that speaks for you.</p><div className={styles.actions}><a href="#collections" className={styles.primary}>Explore collections</a><a href="/branding/studio/pro" className={styles.secondary}>Customize a garment</a></div></div><div className={styles.heroArt}><img src="/garments-v2/heritage-tshirt/front.png" alt="Blank premium cotton T-shirt in the TLA Heritage studio"/></div></section>
    <section id="collections" className={styles.section}><div className={styles.sectionHeading}><div><h2>Shop by collection</h2></div><p>Choose a package or build your own.</p></div>
    <div className={styles.grid}>{COLLECTIONS.map(c=><button key={c.id} disabled={disabled} aria-pressed={c.id===id} onClick={()=>choose(c.id)} className={styles.card}><div className={styles.picture} style={{backgroundPosition:(c.image%4)*100/3+"% "+Math.floor(c.image/4)*100+"%"}} role="img" aria-label={c.title+" merchandise inspiration"}/><div className={styles.cardBody}><h3>{c.title}</h3><p>{c.description}</p><span>Explore collection <span aria-hidden="true">↗</span></span></div></button>)}</div>
    </section>

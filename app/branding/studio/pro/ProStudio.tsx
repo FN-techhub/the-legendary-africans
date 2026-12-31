@@ -1,5 +1,6 @@
 "use client";
 
+import type {CSSProperties} from "react";
 import {useEffect,useRef,useState,type ChangeEvent,type PointerEvent} from "react";
 import type {Scene} from "../garmentTemplates";
 import {DEFAULT_PRODUCT,PRODUCTS,defaultSize,findProduct} from "./collection";
@@ -8,6 +9,7 @@ import {validHex} from "../renderMath";
 import {addLayer,blankDesign,clamp01,commit,initialHistory,MAX_LAYERS,moveLayer,placement,redo,removeLayer,replacePresent,undo,updateLayer,type Design,type Layer,type LayerTransform,type Placement,type Side,type TextLayer} from "./designState";
 import {decodeArtwork,downloadCanvas,renderPro} from "./proRenderer";
 import styles from "./ProStudio.module.css";
+import {BusinessBrand} from "../../../businesses/BusinessBrand";
 import commerce from "./Commerce.module.css";
 import {CommercePanel} from "./CommercePanel";
 import {blankOrder,type OrderDraft} from "./commerceModel";
@@ -221,9 +223,9 @@ export function ProStudio({bundle}:{bundle?:BundleStudioProps}={}){
   const blocked=!assets||!!assetError||exporting||busy.front||busy.back||bundleLoading;
   const activeIndex=layers.findIndex(l=>l.id===active?.id);
 
-  return <main className={styles.shell}>
+  return <main className={styles.shell} style={{"--gold":"#ffcb05"} as CSSProperties}>
     <header className={styles.header} inert={projectBusy}>
-      <div><p className={styles.brand}>THE LEGENDARY AFRICANS</p><h1>Heritage Design Studio</h1></div>
+      <div><BusinessBrand compact/><h1>Heritage Design Studio</h1></div>
       <div className={styles.actions}>
         {bundle?<><button type="button" onClick={bundle.onCancel}>Return without saving</button><button type="button" className={styles.primary} disabled={blocked||projectBusy} onClick={()=>{try{bundle.onSave(quoteMockups(),{design,background,size});}catch(e){setError(e instanceof Error?e.message:"Unable to save previews.");}}}>Save preview & return to package</button></>:<a href="/branding/studio">Classic editor</a>}
         <button type="button" onClick={doUndo} disabled={!history.past.length}>Undo</button>

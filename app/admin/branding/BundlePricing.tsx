@@ -7,6 +7,8 @@ import {saveBlob} from "../../branding/studio/pro/projectIO";
 import {BUNDLE_METHODS,bundleCents,calculateBundleQuote,type IssuedBundle,type PriceLine,type QuoteTerms} from "./bundleQuoteModel";
 import {bundleDocument,type QuoteImage} from "./bundleQuoteDocument";
 import styles from "./BundleBusiness.module.css";
+import {loadIssuerLogo} from "../../businesses/documentLogo";
+import {issuerName} from "../../businesses/identity";
 type PriceDraft={method:string;unit:string;branding:string;setup:string;discount:string};
 const blank=():PriceDraft=>({method:"",unit:"",branding:"",setup:"",discount:""});
 const fields=[["unit","Product / unit"],["branding","Branding / unit"],["setup","Setup (once)"],["discount","Item discount"]] as const;
@@ -21,22 +23,22 @@ export function BundlePricing({id,status,lines,issued,images,collectionName,onIs
  function patch(item:string,p:Partial<PriceDraft>){setDraft(d=>({...d,[item]:{...(d[item]??blank()),...p}}));setReview(false);}
  async function issue(){
   if(!estimate||!parsed||!review||lock.current||issued||uncertain||!["new","reviewing"].includes(status??"new"))return;
-  if(!window.confirm("Issue and lock TLA-C-"+id+" for "+formatKES(estimate.totals.total)+"? This cannot be edited and does not send payment or email."))return;
+  if(!window.confirm("Issue as Hometime Branding Garage and lock TLA-C-"+id+" for "+formatKES(estimate.totals.total)+"? This cannot be edited and does not send payment or email."))return;
   lock.current=true;setBusy(true);setMessage("");
-  try{const {error}=await supabase.rpc("tla_v80_issue_bundle",{p_quote_id:id,p_prices:prices,p_terms:parsed,p_expected_total:estimate.totals.total});
+  try{const profile=await supabase.rpc("tla_v81_public_branding_identity");if(profile.error||profile.data?.id!=="hometime")throw Error("Business profile unavailable. Verify v8.1 migration before issuing.");const {error}=await supabase.rpc("tla_v80_issue_bundle",{p_quote_id:id,p_prices:prices,p_terms:parsed,p_expected_total:estimate.totals.total});
   if(error)throw Error("Quotation could not be confirmed. Refresh the item list before retrying.");
   setMessage("Quotation issued. Refreshing the locked snapshot.");await onIssued();
   }catch(e){setUncertain(true);setMessage(e instanceof Error?e.message:"Refresh to confirm quotation status.");}
   finally{lock.current=false;setBusy(false);}
  }
  const totals=issued?.totals??estimate?.totals;
- function download(){if(!issued)return;const html=bundleDocument(issued,collectionName,includeImages?images:[]);saveBlob(new Blob([html],{type:"text/html;charset=utf-8"}),"TLA-C-"+issued.quote_id+"-quotation.html");}
- if(issued)return <section className={styles.commercial}><div className={styles.heading}><div><h3>Issued quotation TLA-C-{id}</h3><p>Locked · {new Date(issued.issued_at).toLocaleDateString("en-KE")} · No payment recorded</p></div><strong className={styles.grand}>{formatKES(issued.total)}</strong></div>
+ async function download(){if(!issued||busy)return;setBusy(true);setMessage("");try{const logo=await loadIssuerLogo(issued.issuer_snapshot);const html=bundleDocument(issued,collectionName,includeImages?images:[],logo);saveBlob(new Blob([html],{type:"text/html;charset=utf-8"}),"TLA-C-"+issued.quote_id+"-quotation.html");}catch(e){setMessage(e instanceof Error?e.message:"Download failed.");}finally{setBusy(false);}}
+ if(issued)return <section className={styles.commercial}><div className={styles.heading}><div><h3>Issued quotation TLA-C-{id}</h3><p>{issuerName(issued.issuer_snapshot)} · Locked · {new Date(issued.issued_at).toLocaleDateString("en-KE")} · No payment recorded</p></div><strong className={styles.grand}>{formatKES(issued.total)}</strong></div>
  <div className={styles.issuedLines}>{issued.lines.map(l=><div key={l.item}><span>{l.label} × {l.source.quantity}<small>{l.method}</small></span><strong>{formatKES(l.total)}</strong></div>)}</div>
  <div className={styles.summary}>{labels.map(([k,label])=><div key={k}><span>{label}</span><strong>{k==="lineDiscount"||k==="packageDiscount"?"− ":""}{formatKES(issued.totals[k])}</strong></div>)}</div>
  <p>Lead time: {issued.terms.leadDays} days · Validity: {issued.terms.validDays} days</p>{issued.terms.notes&&<p className={styles.notes}>{issued.terms.notes}</p>}
- <label className={styles.check}><input type="checkbox" checked={includeImages} disabled={!images.length} onChange={e=>setIncludeImages(e.target.checked)}/> Include loaded mockups ({images.length}); only share with the intended customer</label><button type="button" className={styles.primary} onClick={download}>Download printable quotation</button><p>Open the HTML document and use Print / Save as PDF. No automatic sending.</p></section>;
- return <section className={styles.commercial}><h3>Price this collection</h3><p>Enter approved KES rates for each requested item. Quantities are taken from the enquiry. Enter 0 only for confirmed zero charges. Draft is not saved until issued.</p>
+ <label className={styles.check}><input type="checkbox" checked={includeImages} disabled={!images.length} onChange={e=>setIncludeImages(e.target.checked)}/> Include loaded mockups ({images.length}); only share with the intended customer</label><button type="button" className={styles.primary} disabled={busy} onClick={()=>void download()}>Download printable quotation</button><p>Open the HTML document and use Print / Save as PDF. No automatic sending.</p>{message&&<p role="status">{message}</p>}</section>;
+ return <section className={styles.commercial}><h3>Price this collection</h3><p>Issuer: Hometime Branding Garage</p><p>Enter approved KES rates for each requested item. Quantities are taken from the enquiry. Enter 0 only for confirmed zero charges. Draft is not saved until issued.</p>
  {lines.map(l=>{const p=draft[l.item]??blank();return <div className={styles.priceCard} key={l.item}><div className={styles.heading}><strong>{lineLabel(l)}</strong><span>{l.quantity} units</span></div>
  <label>Branding method<select disabled={busy||uncertain} value={p.method} onChange={e=>patch(l.item,e.target.value==="Unbranded"?{method:e.target.value,branding:"0",setup:"0"}:{method:e.target.value})}><option value="">Confirm method</option>{BUNDLE_METHODS.map(m=><option key={m}>{m}</option>)}</select></label>
  <div className={styles.fields}>{fields.map(([k,label])=><label key={k}>{label} (KES)<input inputMode="decimal" placeholder="Not set" disabled={busy||uncertain||(p.method==="Unbranded"&&(k==="branding"||k==="setup"))} value={p[k]} onChange={e=>patch(l.item,{[k]:e.target.value})}/></label>)}</div>
