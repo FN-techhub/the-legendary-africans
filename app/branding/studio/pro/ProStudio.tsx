@@ -287,7 +287,7 @@ export function ProStudio(){
       </aside>
     </div>
     <div inert={projectBusy}>
-      <CommercePanel key={productId} product={product.label} sizes={template.sizes} color={design.color} name={projectName.trim()||"Untitled design"} front={design.front.some(l=>l.opacity>0&&(l.kind==="image"||l.style.text.trim().length>0))} back={design.back.some(l=>l.opacity>0&&(l.kind==="image"||l.style.text.trim().length>0))} order={order} setOrder={setOrder} disabled={blocked||projectBusy} mockups={quoteMockups}/>
+      <CommercePanel key={productId} product={product.label} sizes={template.sizes} color={design.color} name={projectName.trim()||"Untitled design"} front={design.front.some(l=>l.opacity>0&&(l.kind==="image"||l.style.text.trim().length>0))} back={design.back.some(l=>l.opacity>0&&(l.kind==="image"||l.style.text.trim().length>0))} order={order} setOrder={setOrder} disabled={blocked||projectBusy} mockups={quoteMockups} editableProject={()=>projectJSON(snapshotProject({name:projectName.trim()||"Untitled design",productId,size,background,order},design))}/>
     </div>
   </main>;
 }
