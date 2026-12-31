@@ -16,10 +16,11 @@ export default function AdminDashboard(){
        supabase.from("branding_quotes").select("id",{count:"exact",head:true}).or("status.eq.new,status.is.null"),
        supabase.from("tla_issued_quotes").select("quote_id",{count:"exact",head:true}),
        supabase.from("orders").select("id",{count:"exact",head:true}),
+       supabase.from("tla_issued_bundle_quotes").select("quote_id",{count:"exact",head:true}),
        supabase.from("branding_quotes").select("id,service_type,status,quantity").order("created_at",{ascending:false}).limit(5)
      ]);
-     setMetrics(results.slice(0,4).map(r=>r.error?null:r.count));
-     const last=results[4];setRecent(last.error?[]:(last.data??[]) as typeof recent);
+     setMetrics([results[0].error?null:results[0].count,results[1].error?null:results[1].count,results[2].error||results[4].error?null:(results[2].count??0)+(results[4].count??0),results[3].error?null:results[3].count]);
+     const last=results[5];setRecent(last.error?[]:(last.data??[]) as typeof recent);
      if(results.some(r=>r.error))setMessage("Some information is unavailable. Check migration and administrator access.");
    }catch{setMessage("Dashboard could not be refreshed.");}finally{setBusy(false);}
  }
