@@ -1,6 +1,6 @@
 import { artworkDimensions, luminance, parseHex, printChannel, shadeChannel, scenePixelChannel, type Transform, type PrintArea } from "./renderMath";
 
-export type PreparedGarment = { width: number; height: number; lighting: Float32Array; mask: Uint8ClampedArray; source?: Uint8ClampedArray };
+export type PreparedGarment = { width: number; height: number; lighting: Float32Array; mask: Uint8ClampedArray; source?: Uint8ClampedArray; accentMask?: Uint8ClampedArray };
 export type Artwork = Transform & { image: HTMLImageElement | null };
 export type RenderOptions = { color: string; background: string | "transparent"; artwork: Artwork; area: PrintArea };
 
@@ -22,7 +22,7 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-export async function prepareGarment(imageURL: string, maskURL: string, preserveScene = false): Promise<PreparedGarment> {
+export async function prepareGarment(imageURL: string, maskURL: string, preserveScene = false, accentURL?:string): Promise<PreparedGarment> {
   const [image,maskImage] = await Promise.all([loadImage(imageURL),loadImage(maskURL)]);
   const width = image.naturalWidth, height = image.naturalHeight;
   if (!width || !height || maskImage.naturalWidth !== width || maskImage.naturalHeight !== height) {
@@ -40,7 +40,15 @@ export async function prepareGarment(imageURL: string, maskURL: string, preserve
     mask[p]=Math.min(base[i+3],maskPixels[i]);
     lighting[p]=luminance(base[i],base[i+1],base[i+2]);
   }
-  return {width,height,lighting,mask,source:preserveScene ? base : undefined};
+  let accentMask:Uint8ClampedArray|undefined;
+  if(accentURL){
+    const accent=await loadImage(accentURL);
+    if(accent.naturalWidth!==width||accent.naturalHeight!==height)throw Error("Sleeve mask dimensions must match.");
+    ctx.clearRect(0,0,width,height);ctx.drawImage(accent,0,0);const pixels=ctx.getImageData(0,0,width,height).data;
+    accentMask=new Uint8ClampedArray(width*height);
+    for(let p=0,i=0;p<mask.length;p++,i+=4)accentMask[p]=Math.min(mask[p],pixels[i]);
+  }
+  return {width,height,lighting,mask,source:preserveScene ? base : undefined,accentMask};
 }
 
 // The same pixel pipeline is used for preview and the downloaded PNG.

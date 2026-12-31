@@ -8,7 +8,7 @@ export function snapshotProject(meta:Omit<StudioProject,"format"|"version"|"desi
     const {image,...rest}=l;
     return {...rest,png:image.toDataURL("image/png")};
   };
-  return validateProject({format:"TLA-Heritage",version:1,...meta,design:{color:design.color,front:design.front.map(layer),back:design.back.map(layer)}},catalog);
+  return validateProject({format:"TLA-Heritage",version:1,...meta,design:{color:design.color,...(design.sleeveColor?{sleeveColor:design.sleeveColor}:{}),front:design.front.map(layer),back:design.back.map(layer)}},catalog);
 }
 export function projectJSON(project:StudioProject):string{
   const data=JSON.stringify(project);
@@ -31,7 +31,7 @@ export async function parseProject(data:string){
     return {...rest,image:canvas};
   };
   const front=await Promise.all(project.design.front.map(decode)),back=await Promise.all(project.design.back.map(decode));
-  return {project,design:{color:project.design.color,front,back}};
+  return {project,design:{color:project.design.color,...(project.design.sleeveColor?{sleeveColor:project.design.sleeveColor}:{}),front,back}};
 }
 export function saveBlob(blob:Blob,name:string){
   const url=URL.createObjectURL(blob),a=document.createElement("a");

@@ -26,7 +26,7 @@ test("shared art and reference files belong to selected items",()=>{
  assert.throws(()=>validateAttachments([],[{...line,useShared:true}]));
 });
 test("studio product selection and paired preview validation",()=>{
- assert.equal(studioProduct("polo"),"polo-shirt");assert.equal(studioProduct("sweater"),undefined);assert.equal(studioProduct("__proto__"),undefined);
+ assert.equal(studioProduct("polo"),"polo-shirt");assert.equal(studioProduct("sweater"),"school-sweater");assert.equal(studioProduct("__proto__"),undefined);
  const studio=[{item:"polo",studioColor:"#FFFFFF"}],front=f("polo","front",10,"image/jpeg"),back=f("polo","back",10,"image/jpeg");
  validateAttachments([front,back],studio);
  assert.throws(()=>validateAttachments([front],studio));assert.throws(()=>validateAttachments([front,back],[{item:"polo"}]));

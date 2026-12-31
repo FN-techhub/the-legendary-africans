@@ -32,7 +32,7 @@ export function BundleDetails({id}:{id:number}){
  return <section className={styles.quote}><h3>Collection enquiry</h3><button disabled={busy} onClick={()=>void load()}>{data?"Refresh item list":"Review item list"}</button>{error&&<p role="status">{error}</p>}{data&&<>
   <p>{collectionById(data.collection)?.title??data.collection}</p>
   <h4>Shared brand artwork</h4>{files.some(f=>f.item==="shared")?attachments("shared"):<p>No shared artwork attached.</p>}
-  {data.lines.map(l=><div key={l.item}><div className={styles.line}><div><strong>{lineLabel(l)}</strong><p>{l.spec||"Specification pending"}</p>{l.useShared&&<p>Use shared brand artwork</p>}{l.designHelp&&<p>TLA design assistance requested</p>}{l.studioColor&&<p>Studio colour: {l.studioColor} · Front/back previews</p>}</div><span>{l.quantity} units</span></div>{attachments(l.item)}</div>)}
+  {data.lines.map(l=><div key={l.item}><div className={styles.line}><div><strong>{lineLabel(l)}</strong><p>{l.spec||"Specification pending"}</p>{l.useShared&&<p>Use shared brand artwork</p>}{l.designHelp&&<p>TLA design assistance requested</p>}{l.studioColor&&<p>Studio colour: {l.studioColor}{l.studioSleeveColor?" · Sleeves "+l.studioSleeveColor:""} · Front/back previews</p>}</div><span>{l.quantity} units</span></div>{attachments(l.item)}</div>)}
   {files.length>0&&<p>Customer files are private, untrusted uploads. Download only when needed and scan before opening. Mockups are preview-only, not print-ready files.</p>}
   <p>Manual pricing and design review required. Do not use single-garment pricing to price this bundle.</p>
  </>}</section>;

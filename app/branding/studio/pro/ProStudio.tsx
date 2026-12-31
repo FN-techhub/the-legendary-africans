@@ -19,7 +19,7 @@ const COLORS=["#FFFFFF","#171717","#78716C","#172554","#2563EB","#166534","#D4AF
 const ENVIRONMENTS=[["heritage","Heritage lifestyle"],["#e9e5df","Neutral flat lay"],["#252528","Dark flat lay"],["#ffffff","White flat lay"],["transparent","Transparent flat lay"]];
 const PRESETS:{id:Placement;label:string}[]=[{id:"center",label:"Centre chest"},{id:"left",label:"Left chest"},{id:"right",label:"Right chest"},{id:"upper",label:"Upper centre"},{id:"full",label:"Full print"}];
 type Assets=Record<Scene,Record<Side,PreparedGarment>>;
-type RenderCache={canvas:HTMLCanvasElement;asset:PreparedGarment;layers:Layer[];color:string;background:string};
+type RenderCache={canvas:HTMLCanvasElement;asset:PreparedGarment;layers:Layer[];color:string;sleeveColor?:string;background:string};
 
 export type BundleStudioDraft={design:Design;background:string;size:string};
 export type BundleStudioProps={productId:string;artwork:File[];draft?:BundleStudioDraft;onSave:(photos:{front:string;back:string},draft:BundleStudioDraft)=>void;onCancel:()=>void};
@@ -31,6 +31,7 @@ export function ProStudio({bundle}:{bundle?:BundleStudioProps}={}){
   const scene:Scene=background==="heritage"?"heritage":"flat";
   const [productId,setProductId]=useState(bundle?.productId??DEFAULT_PRODUCT.id);
   const product=findProduct(productId);
+  const sleeveColor=product.dualColor?(design.sleeveColor??"#FFFFFF"):undefined;
   const template=product.scenes[scene],view=template.views[side];
   const [size,setSize]=useState(bundle?.draft?.size??(bundle?defaultSize(findProduct(bundle.productId)):"L"));
   const [selected,setSelected]=useState<Record<Side,string>>({front:"",back:""});
@@ -55,17 +56,20 @@ export function ProStudio({bundle}:{bundle?:BundleStudioProps}={}){
   const cache=useRef<Partial<Record<Side,RenderCache>>>({});
   const drag=useRef<{pointer:number;side:Side;id:string;dx:number;dy:number;changed:boolean}|null>(null);
   const sequence=useRef(0),mounted=useRef(false);
-  const [bundleLoading,setBundleLoading]=useState(Boolean(bundle&&!bundle.draft&&bundle.artwork.length));
+  const [bundleLoading,setBundleLoading]=useState(Boolean(bundle?.artwork.length));
   useEffect(()=>{
-    if(!bundle||bundle.draft||!bundle.artwork.length)return;
+    if(!bundle||!bundle.artwork.length)return;
     let cancelled=false;
     async function seed(){
-      const files=bundle?.artwork??[];
+      const initial=bundle?.draft?.design??blankDesign(),files=bundle?.artwork??[];
+      const remaining=Math.max(0,MAX_LAYERS-initial.front.length);
       try{
-        const images=await Promise.all(files.slice(0,MAX_LAYERS).map(async(file,i)=>({id:"bundle-art-"+i,kind:"image" as const,label:file.name.slice(0,80),image:await decodeArtwork(file),...placement("center")})));
-        if(!cancelled)setHistory(initialHistory({...blankDesign(),front:images}));
-      }catch{if(!cancelled)setError("Could not open the attached logo in the editor. Your original file remains attached to the enquiry; add a supported image manually.");}
-      finally{if(!cancelled)setBundleLoading(false);}
+        const results=await Promise.allSettled(files.slice(0,remaining).map(async(file,i)=>({id:"bundle-new-"+(globalThis.crypto?.randomUUID?.()??Date.now()+"-"+i),kind:"image" as const,label:file.name.slice(0,80),image:await decodeArtwork(file),...placement("center")})));
+        if(cancelled)return;
+        const images=results.flatMap(r=>r.status==="fulfilled"?[r.value]:[]);
+        if(images.length){const next={...initial,front:[...initial.front,...images]};setHistory(bundle?.draft?commit(initialHistory(initial),next):initialHistory(next));}
+        if(files.length>remaining||images.length<Math.min(files.length,remaining))setError("Some attached images could not be placed (invalid image or front layer limit). Original files remain attached; remove a layer or add supported images manually.");
+      }finally{if(!cancelled)setBundleLoading(false);}
     }
     void seed();return()=>{cancelled=true;};
   },[bundle]);
@@ -78,7 +82,7 @@ export function ProStudio({bundle}:{bundle?:BundleStudioProps}={}){
     let cancelled=false;setAssetError("");setLoaded(null);cache.current={};
     async function init(){
       try{
-        const load=(kind:Scene)=>Promise.all(SIDES.map(s=>prepareGarment(product.scenes[kind].views[s].image,product.scenes[kind].views[s].mask,kind==="heritage")));
+        const load=(kind:Scene)=>Promise.all(SIDES.map(s=>prepareGarment(product.scenes[kind].views[s].image,product.scenes[kind].views[s].mask,kind==="heritage",product.scenes[kind].views[s].accentMask)));
         const [[hf,hb],[ff,fb]]=await Promise.all([load("heritage"),load("flat")]);
         if(!cancelled)setLoaded({id:product.id,assets:{heritage:{front:hf,back:hb},flat:{front:ff,back:fb}}});
       }catch{if(!cancelled)setAssetError("Garment files could not be loaded. Check the installed Heritage and flat-lay assets.");}
@@ -93,10 +97,10 @@ export function ProStudio({bundle}:{bundle?:BundleStudioProps}={}){
       try{
         for(const s of SIDES){
           const asset=assets[scene][s],list=design[s],old=cache.current[s];
-          if(!old||old.asset!==asset||old.layers!==list||old.color!==design.color||old.background!==background){
+          if(!old||old.asset!==asset||old.layers!==list||old.color!==design.color||old.sleeveColor!==sleeveColor||old.background!==background){
             const canvas=old?.canvas??document.createElement("canvas");
-            renderPro(canvas,asset,{color:design.color,background,area:template.views[s].area,layers:list});
-            cache.current[s]={canvas,asset,layers:list,color:design.color,background};
+            renderPro(canvas,asset,{color:design.color,sleeveColor,background,area:template.views[s].area,layers:list});
+            cache.current[s]={canvas,asset,layers:list,color:design.color,sleeveColor,background};
           }
           const rendered=cache.current[s]?.canvas,thumb=s==="front"?frontThumb.current:backThumb.current;
           if(rendered&&thumb){
@@ -110,7 +114,7 @@ export function ProStudio({bundle}:{bundle?:BundleStudioProps}={}){
       }catch(e){setAssetError(e instanceof Error?e.message:"Render failed.");}
     });
     return ()=>cancelAnimationFrame(frame);
-  },[assets,scene,template,design,side,background]);
+  },[assets,scene,template,design,side,background,sleeveColor]);
 
   function change(fn:(d:Design)=>Design,record=true){setHistory(h=>record?commit(h,fn(h.present)):replacePresent(h,fn(h.present)));}
   function chooseColor(value:string){if(validHex(value)){setHex(null);change(d=>d.color===value.toUpperCase()?d:{...d,color:value.toUpperCase()});}}
@@ -163,7 +167,7 @@ export function ProStudio({bundle}:{bundle?:BundleStudioProps}={}){
   async function exportDesign(pair:boolean){
     if(!assets||exporting||assetError)return;setExporting(true);setError("");
     try{
-      const render=(s:Side)=>{const c=document.createElement("canvas");renderPro(c,assets[scene][s],{color:design.color,background,area:template.views[s].area,layers:design[s]});return c;};
+      const render=(s:Side)=>{const c=document.createElement("canvas");renderPro(c,assets[scene][s],{color:design.color,sleeveColor,background,area:template.views[s].area,layers:design[s]});return c;};
       let output:HTMLCanvasElement;
       if(pair){
         const f=render("front"),b=render("back");output=document.createElement("canvas");output.width=f.width+b.width;output.height=Math.max(f.height,b.height);
@@ -204,7 +208,7 @@ export function ProStudio({bundle}:{bundle?:BundleStudioProps}={}){
     if(!assets||assetError)throw Error("Wait until the mockup is ready.");
     const render=(s:Side)=>{
       const c=document.createElement("canvas");
-      renderPro(c,assets[scene][s],{color:design.color,background,area:template.views[s].area,layers:design[s]});
+      renderPro(c,assets[scene][s],{color:design.color,sleeveColor,background,area:template.views[s].area,layers:design[s]});
       const thumbnail=document.createElement("canvas");thumbnail.width=400;thumbnail.height=Math.round(c.height/c.width*400);
       const ctx=thumbnail.getContext("2d");if(!ctx)throw Error("Canvas unavailable.");
       ctx.fillStyle="#ffffff";ctx.fillRect(0,0,thumbnail.width,thumbnail.height);ctx.drawImage(c,0,0,thumbnail.width,thumbnail.height);
@@ -221,7 +225,7 @@ export function ProStudio({bundle}:{bundle?:BundleStudioProps}={}){
     <header className={styles.header} inert={projectBusy}>
       <div><p className={styles.brand}>THE LEGENDARY AFRICANS</p><h1>Heritage Design Studio</h1></div>
       <div className={styles.actions}>
-        {bundle?<><button type="button" onClick={bundle.onCancel}>Return without saving</button><button type="button" className={styles.primary} disabled={blocked||projectBusy} onClick={()=>{try{bundle.onSave(quoteMockups(),{design,background,size});}catch(e){setError(e instanceof Error?e.message:"Unable to save previews.");}}}>Save design to enquiry</button></>:<a href="/branding/studio">Classic editor</a>}
+        {bundle?<><button type="button" onClick={bundle.onCancel}>Return without saving</button><button type="button" className={styles.primary} disabled={blocked||projectBusy} onClick={()=>{try{bundle.onSave(quoteMockups(),{design,background,size});}catch(e){setError(e instanceof Error?e.message:"Unable to save previews.");}}}>Save preview & return to package</button></>:<a href="/branding/studio">Classic editor</a>}
         <button type="button" onClick={doUndo} disabled={!history.past.length}>Undo</button>
         <button type="button" onClick={doRedo} disabled={!history.future.length}>Redo</button>
         <button type="button" disabled={blocked} onClick={()=>void exportDesign(false)}>Download {side}</button>
@@ -242,14 +246,15 @@ export function ProStudio({bundle}:{bundle?:BundleStudioProps}={}){
     <div className={styles.workspace} inert={projectBusy||bundleLoading}>
       <aside className={styles.panel}>
         <h2>Garment</h2><label htmlFor="pro-product">Product</label>
-        <select id="pro-product" value={productId} onChange={e=>chooseProduct(e.target.value)} disabled={exporting||!!bundle}>{["Tops","Hoodies","Accessories"].map(group=><optgroup key={group} label={group}>{PRODUCTS.filter(p=>p.group===group).map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>)}</select>
-        <p className={styles.hint}>Your front and back designs carry across products. Placement scales to each print area.</p>
+        <select id="pro-product" value={productId} onChange={e=>chooseProduct(e.target.value)} disabled={exporting||!!bundle}>{["Tops","Hoodies","Accessories","School & college"].map(group=><optgroup key={group} label={group}>{PRODUCTS.filter(p=>p.group===group).map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>)}</select>
+        <p className={styles.hint}>Your front and back designs carry across products. Placement scales to each print area.</p>{product.note&&<p className={styles.hint}>{product.note}</p>}
         <label htmlFor="pro-size">Size</label><select id="pro-size" value={size} onChange={e=>setSize(e.target.value)}>{template.sizes.map(s=><option key={s}>{s}</option>)}</select>
-        <label htmlFor="pro-hex">Fabric colour</label>
+        <label htmlFor="pro-hex">{product.dualColor?"Jacket body colour":"Fabric colour"}</label>
         <div className={styles.colorRow}><input type="color" aria-label="Garment colour" value={design.color} onChange={e=>chooseColor(e.target.value)}/><input id="pro-hex" value={hex??design.color} maxLength={7} onChange={e=>{setHex(e.target.value);if(validHex(e.target.value))chooseColor(e.target.value);}} onBlur={()=>setHex(null)}/></div>
         <div className={styles.swatches}>{COLORS.map(c=><button key={c} type="button" aria-label={"Fabric "+c} aria-pressed={design.color===c} style={{background:c}} onClick={()=>chooseColor(c)}/>)}</div>
+        {product.dualColor&&<><label htmlFor="pro-sleeve">Sleeve colour</label><div className={styles.colorRow}><input id="pro-sleeve" type="color" value={sleeveColor} onChange={e=>change(d=>({...d,sleeveColor:e.target.value.toUpperCase()}))}/><span>{sleeveColor}</span></div><div className={styles.swatches}>{COLORS.map(c=><button key={c} type="button" aria-label={"Sleeves "+c} aria-pressed={sleeveColor===c} style={{background:c}} onClick={()=>change(d=>({...d,sleeveColor:c}))}/>)}</div></>}
         <label htmlFor="pro-scene">Environment</label><select id="pro-scene" value={background} onChange={e=>{drag.current=null;setBackground(e.target.value);setZoom(100);}}>{ENVIRONMENTS.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
-        <p className={styles.hint}>Select white to retain the original ivory fabric in Heritage scenes. Size is a preference; physical fit is unchanged.</p>
+        <p className={styles.hint}>{product.dualColor?"White retains the original light body and sleeve tones in Heritage scenes. Artwork is placed on the body; sleeve artwork is not available yet.":"Select white to retain the original ivory fabric in Heritage scenes."} Size is a preference; physical fit is unchanged.</p>
         <h2>Views</h2>
         <div className={styles.thumbnails}>
           <button type="button" aria-pressed={side==="front"} onClick={()=>setView("front")}><canvas ref={frontThumb} aria-hidden="true" style={{visibility:assets?"visible":"hidden"}}/><span>Front</span></button>
@@ -291,7 +296,7 @@ export function ProStudio({bundle}:{bundle?:BundleStudioProps}={}){
             <div className={styles.colorRow}><select aria-label="Text font" value={active.style.font} onChange={e=>editText({font:e.target.value as TextLayer["style"]["font"]})}><option value="sans-serif">Sans</option><option value="serif">Serif</option><option value="monospace">Mono</option></select><input type="color" aria-label="Text ink colour" value={active.style.ink} onChange={e=>editText({ink:e.target.value})}/></div>
             <label className={styles.check}><input type="checkbox" checked={active.style.bold} onChange={e=>editText({bold:e.target.checked})}/> Bold text</label>
           </>}
-          <h3>Placement</h3><div className={styles.presets}>{PRESETS.filter(p=>(side==="front"&&product.presets==="chest")||!(p.id==="left"||p.id==="right")).map(p=><button type="button" key={p.id} onClick={()=>applyPreset(p.id)}>{p.id==="center"?(product.presets==="area"?"Centre print":side==="back"?"Centre back":p.label):p.label}</button>)}</div>
+          <h3>Placement</h3>{product.dualColor&&<p>{side==="front"?"Front artwork is placed on the wearer’s left chest, clear of the button placket.":"Back artwork uses the torso print area."} Sleeve artwork is not supported yet.</p>}<div className={styles.presets}>{PRESETS.filter(p=>(side==="front"&&product.presets==="chest")||!(p.id==="left"||p.id==="right")).map(p=><button type="button" key={p.id} onClick={()=>applyPreset(p.id)}>{p.id==="center"?(product.presets==="area"?"Centre print":side==="back"?"Centre back":p.label):p.label}</button>)}</div>
           <div className={styles.sliders}>
             {([{key:"scale",label:"Size",min:5,max:100,unit:"%"},{key:"rotation",label:"Rotation",min:-180,max:180,unit:" deg"},{key:"opacity",label:"Opacity",min:0,max:100,unit:"%"},{key:"x",label:"Horizontal",min:0,max:100,unit:"%"},{key:"y",label:"Vertical",min:0,max:100,unit:"%"}] as const).map(f=>{
               const normalized=f.key==="x"||f.key==="y";const value=normalized?Math.round(active[f.key]*100):active[f.key];
@@ -303,7 +308,7 @@ export function ProStudio({bundle}:{bundle?:BundleStudioProps}={}){
       </aside>
     </div>
     {!bundle&&<div inert={projectBusy}>
-      <CommercePanel key={productId} product={product.label} sizes={template.sizes} color={design.color} name={projectName.trim()||"Untitled design"} front={design.front.some(l=>l.opacity>0&&(l.kind==="image"||l.style.text.trim().length>0))} back={design.back.some(l=>l.opacity>0&&(l.kind==="image"||l.style.text.trim().length>0))} order={order} setOrder={setOrder} disabled={blocked||projectBusy} mockups={quoteMockups} editableProject={()=>projectJSON(snapshotProject({name:projectName.trim()||"Untitled design",productId,size,background,order},design))}/>
+      <CommercePanel key={productId} product={product.label} sizes={template.sizes} color={design.color} sleeveColor={sleeveColor} name={projectName.trim()||"Untitled design"} front={design.front.some(l=>l.opacity>0&&(l.kind==="image"||l.style.text.trim().length>0))} back={design.back.some(l=>l.opacity>0&&(l.kind==="image"||l.style.text.trim().length>0))} order={order} setOrder={setOrder} disabled={blocked||projectBusy} mockups={quoteMockups} editableProject={()=>projectJSON(snapshotProject({name:projectName.trim()||"Untitled design",productId,size,background,order},design))}/>
     </div>}
   </main>;
 }

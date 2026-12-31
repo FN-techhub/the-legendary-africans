@@ -1,7 +1,7 @@
 import type {LayerTransform,TextStyle} from "./designState";
 import type {OrderDraft} from "./commerceModel";
 export type SavedLayer=LayerTransform&{id:string;label:string}&({kind:"image";png:string}|{kind:"text";style:TextStyle});
-export type StudioProject={format:"TLA-Heritage";version:1;name:string;productId:string;size:string;background:string;design:{color:string;front:SavedLayer[];back:SavedLayer[]};order:OrderDraft};
+export type StudioProject={format:"TLA-Heritage";version:1;name:string;productId:string;size:string;background:string;design:{color:string;sleeveColor?:string;front:SavedLayer[];back:SavedLayer[]};order:OrderDraft};
 export const MAX_PROJECT_BYTES=48*1024*1024;
 const ENVIRONMENTS=["heritage","#e9e5df","#252528","#ffffff","transparent"];
 const METHODS=["To be confirmed","DTF transfer","Screen printing","Embroidery","Heat transfer"];
@@ -24,7 +24,7 @@ export function validateProject(value:unknown,catalog:readonly {id:string; sizes
   if(!object(value)||value.format!=="TLA-Heritage"||value.version!==1||!text(value.name,100)||!value.name.trim()||!text(value.productId,50)||!text(value.size,20)||!text(value.background,32)||!ENVIRONMENTS.includes(value.background))return invalid();
   const product=catalog.find(p=>p.id===value.productId);
   if(!product||!product.sizes.includes(value.size))return invalid();
-  if(!object(value.design)||!hex(value.design.color))return invalid();
+  if(!object(value.design)||!hex(value.design.color)||(value.design.sleeveColor!==undefined&&!hex(value.design.sleeveColor)))return invalid();
   const ids=new Set<string>();
   for(const side of ["front","back"] as const){
     const layers=value.design[side];

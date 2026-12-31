@@ -8,7 +8,7 @@ test("eight unique collections and all packages reference available items",()=>{
  for(const c of COLLECTIONS){assert.equal(new Set(c.items).size,c.items.length);for(const i of c.items)assert.ok(ITEMS[i]);for(const p of c.packages)for(const i of p.items)assert.ok(c.items.includes(i),c.id+" "+i);}
  assert.ok(COLLECTIONS.find(c=>c.id==="schools").items.includes("vehicle"));
  assert.ok(COLLECTIONS.find(c=>c.id==="schools").items.includes("varsity"));
- assert.equal(STUDIO_ITEMS.length,7);assert.ok(!STUDIO_ITEMS.includes("varsity"));
+ assert.equal(STUDIO_ITEMS.length,15);assert.ok(STUDIO_ITEMS.includes("varsity"));assert.ok(STUDIO_ITEMS.includes("sweater"));
 });
 test("packages and individual selections deduplicate without resetting quantities or specs",()=>{
  const initial=[{item:"pen",quantity:75,spec:"Gold branding"}];

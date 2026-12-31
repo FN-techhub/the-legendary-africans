@@ -1,5 +1,5 @@
 // Currency values are integer Kenyan cents. Rate cards start empty.
-export const PRODUCTS_V6=["Oversized cotton T-shirt","Pullover hoodie","Zip hoodie","Polo shirt","Crewneck sweatshirt","Classic cap","Canvas tote bag"] as const;
+export const PRODUCTS_V6=["Oversized cotton T-shirt","Pullover hoodie","Zip hoodie","Polo shirt","Crewneck sweatshirt","Classic cap","Canvas tote bag","College / varsity jacket","Embroidered school sweater","School blazer","School shirt","School PE kit","School trousers","Pleated school skirt","School tie"] as const;
 export const PRINT_METHODS=["DTF transfer","Screen printing","Embroidery","Heat transfer"] as const;
 export type RateCard={product:string;garment:number;dtf:number;screen:number;embroidery:number;heat:number;setup:number;bulk_min:number;discount_bps:number};
 export const MAX_RATE=100_000_000;

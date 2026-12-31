@@ -19,7 +19,7 @@ export function AttachmentPreview({attachment}:{attachment:Attachment}){
 export function BundleArtwork({item,kind,label,files,disabled,onAdd,onRemove}:{item:string;kind:Kind;label:string;files:Attachment[];disabled:boolean;onAdd:(item:string,kind:Kind,files:File[])=>void;onRemove:(item:string,kind:Kind,index:number)=>void}){
  const group=files.filter(f=>f.item===item&&f.kind===kind);
  return <div className={styles.attach}>
-  <label>{label}<span className={styles.filePicker}>{group.length?"Add more files":"Choose files"}<input aria-label={label} type="file" accept={Object.keys(FILE_TYPES).join(",")} multiple disabled={disabled} onChange={e=>{const list=Array.from(e.target.files??[]);e.target.value="";if(list.length)onAdd(item,kind,list);}}/></span></label>
+  <label>{label}<span className={styles.filePicker}>{group.length?"Add more files":label.includes("opens live studio")?"Upload & preview":"Choose files"}<input aria-label={label} type="file" accept={Object.keys(FILE_TYPES).join(",")} multiple disabled={disabled} onChange={e=>{const list=Array.from(e.target.files??[]);e.target.value="";if(list.length)onAdd(item,kind,list);}}/></span></label>
   {group.map((f,i)=><div className={styles.fileRow} key={i}><AttachmentPreview attachment={f}/><span className={styles.fileName}>{f.name}<small>{Math.ceil(f.size/1000)} KB · Attached</small></span><button type="button" disabled={disabled} aria-label={"Remove "+f.name} onClick={()=>onRemove(item,kind,i)}>Remove</button></div>)}
  </div>;
 }

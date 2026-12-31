@@ -36,7 +36,7 @@ export function composeArtwork(width:number,height:number,area:PrintArea,layers:
   ctx.restore();
   return {canvas,ctx};
 }
-export function renderPro(canvas:HTMLCanvasElement,garment:PreparedGarment,options:{color:string;background:string;area:PrintArea;layers:readonly Layer[]}){
+export function renderPro(canvas:HTMLCanvasElement,garment:PreparedGarment,options:{color:string;sleeveColor?:string;background:string;area:PrintArea;layers:readonly Layer[]}){
   const {width,height,mask,lighting,source}=garment;
   if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
   const final=canvas.getContext("2d");if(!final)throw new Error("Canvas unavailable.");
@@ -44,16 +44,22 @@ export function renderPro(canvas:HTMLCanvasElement,garment:PreparedGarment,optio
   const data=ctx.createImageData(width,height);
   const rgb=parseHex(options.color);
   const natural=options.color.toUpperCase()==="#FFFFFF";
+  const accent=options.sleeveColor?parseHex(options.sleeveColor):rgb;
+  const accentNatural=(options.sleeveColor??options.color).toUpperCase()==="#FFFFFF";
   if(source)data.data.set(source);
   const artwork=options.layers.length?composeArtwork(width,height,options.area,options.layers).ctx.getImageData(0,0,width,height).data:undefined;
   for(let p=0,i=0;p<mask.length;p++,i+=4){
     const coverage=mask[p];if(!coverage)continue;
     const light=lighting[p],alpha=artwork?artwork[i+3]/255:0;
+    const sleeve=garment.accentMask&&options.sleeveColor?garment.accentMask[p]/coverage:0;
     for(let c=0;c<3;c++){
       const ink=artwork?.[i+c]??0;
-      if(source)data.data[i+c]=scenePixelChannel(source[i+c],rgb[c],light,coverage/255,ink,alpha,natural);
-      else{
-        const base=shadeChannel(rgb[c],light);
+      if(source){
+        const body=scenePixelChannel(source[i+c],rgb[c],light,coverage/255,ink,alpha,natural);
+        const other=sleeve?scenePixelChannel(source[i+c],accent[c],light,coverage/255,ink,alpha,accentNatural):body;
+        data.data[i+c]=Math.round(body*(1-sleeve)+other*sleeve);
+      }else{
+        const base=shadeChannel(rgb[c],light)*(1-sleeve)+shadeChannel(accent[c],light)*sleeve;
         data.data[i+c]=alpha?printChannel(ink,base,alpha,light):base;
       }
     }

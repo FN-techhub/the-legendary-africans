@@ -27,7 +27,7 @@ export async function POST(request:Request){
   try{
     const body=await boundedJSON(request) as {contact:RequestContact;order:RequestOrder;front:unknown;back:unknown;project?:unknown};
     const raw=body.order;
-    order={product:raw.product,color:raw.color,designName:raw.designName,sizes:raw.sizes.map(s=>({size:s.size,quantity:s.quantity})),frontMethod:raw.frontMethod,backMethod:raw.backMethod};
+    order={product:raw.product,color:raw.color,sleeveColor:raw.sleeveColor,designName:raw.designName,sizes:raw.sizes.map(s=>({size:s.size,quantity:s.quantity})),frontMethod:raw.frontMethod,backMethod:raw.backMethod};
     payload=buildQuoteRequest(body.contact,order);
     const product=PRODUCTS.find(p=>p.label===order.product);
     if(!product||order.sizes.some(s=>!product.scenes.heritage.sizes.includes(s.size)))throw Error("Invalid garment sizes.");
@@ -35,7 +35,7 @@ export async function POST(request:Request){
     if(body.project!==null&&body.project!==undefined){
       if(typeof body.project!=="string"||Buffer.byteLength(body.project)>MAX_PROJECT_UPLOAD_BYTES)throw Error("Editable artwork exceeds upload limit.");
       const p=validateProject(JSON.parse(body.project),PRODUCTS.map(p=>({id:p.id,sizes:p.scenes.heritage.sizes})));
-      if(p.productId!==product.id||p.design.color.toLowerCase()!==order.color.toLowerCase()||p.name!==order.designName||
+      if(p.productId!==product.id||p.design.color.toLowerCase()!==order.color.toLowerCase()||(product.dualColor&&(p.design.sleeveColor??"#FFFFFF").toLowerCase()!==order.sleeveColor?.toLowerCase())||p.name!==order.designName||
          order.sizes.some(s=>(p.order.quantities[s.size]??0)!==s.quantity)||
          Object.values(p.order.quantities).reduce((a,b)=>a+b,0)!==Number(payload.quantity))throw Error("Artwork and request do not match.");
       project=body.project;
