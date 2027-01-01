@@ -1,0 +1,9 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {cents,summary,nextStage,documentHTML} from "../app/admin/operations/model.ts";
+test("exact amounts, no negative, zero, scientific notation or fractional cents",()=>{assert.equal(cents("2850.50"),285050);assert.equal(cents("0.01"),1);for(const x of ["","0","-1","1e3","2.221","1000000000001","NaN"])assert.throws(()=>cents(x));});
+test("order amounts and recorded costs reconcile and do not imply actual revenue",()=>{assert.deepEqual(summary([{total:285000,paid:100000,cost:85000},{total:100000,paid:100000,cost:25000}]),{orders:2,value:385000,paid:200000,outstanding:185000,cost:110000,margin:275000});});
+test("production requires ordered stages",()=>{assert.equal(nextStage("accepted"),"artwork_approved");assert.equal(nextStage("quality_checked"),"dispatched");assert.equal(nextStage("delivered"),undefined);assert.equal(nextStage("bogus"),undefined);});
+test("commercial documents escape customer contents and disable active external resources",()=>{const doc=documentHTML("Order <script>","<h1>Hometime</h1>",[["Customer","<img src=x onerror=alert(1)>"]],"A & B");assert.match(doc,/&lt;img/);assert.doesNotMatch(doc,/<script>|<img src=x/);assert.match(doc,/default-src 'none'/);assert.match(doc,/A &amp; B/);});
+test("SQL writes are guarded, locked and separate from existing commerce routes",()=>{const sql=readFileSync(new URL("../supabase/manual/tla_v90_operations.sql",import.meta.url),"utf8");assert.match(sql,/reference text NOT NULL UNIQUE/);assert.match(sql,/FOR UPDATE/);assert.match(sql,/p_amount>o.total-o.paid/);assert.match(sql,/p_next='dispatched' AND o.paid<>o.total/);assert.match(sql,/issued_business IS DISTINCT FROM 'hometime'/);assert.match(sql,/REVOKE ALL ON public/);assert.match(sql,/ENABLE ROW LEVEL SECURITY/);assert.match(sql,/tla_is_admin\(\) IS DISTINCT FROM true/);});
