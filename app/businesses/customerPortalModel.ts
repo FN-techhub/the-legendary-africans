@@ -1,0 +1,8 @@
+export const isToken=(value:string)=>/^[a-f0-9]{64}$/.test(value);
+export function newToken(){const bytes=new Uint8Array(32);globalThis.crypto.getRandomValues(bytes);return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");}
+export function customerLink(origin:string,token:string){if(!isToken(token))throw Error("Invalid access token");const base=new URL(origin);if(base.protocol!=="https:"&&!(base.protocol==="http:"&&["localhost","127.0.0.1"].includes(base.hostname)))throw Error("Access links require HTTPS.");return base.origin+"/branding/customer#"+token;}
+export function tokenFromHash(hash:string){const token=hash.startsWith("#")?hash.slice(1):"";return isToken(token)?token:"";}
+export const money=(n:number)=>"KES "+(n/100).toLocaleString("en-KE",{minimumFractionDigits:2,maximumFractionDigits:2});
+export const progress=["accepted","artwork_approved","production","quality_checked","dispatched","delivered"] as const;
+export const labels=["Order confirmed","Artwork approved","In production","Quality checked","Dispatched","Delivered"];
+export type PortalQuote={quoteId:number;kind:"collection"|"single";issuedAt:string;validUntil:string|null;total:number;issuer:{registeredName:string;phone:string;email:string;logoKey:string};items:{label:string;quantity:number;method:string;total:number;color?:string;sizes?:{size:string;quantity:number}[]}[];totals:Record<string,number>;terms?:{leadDays?:number;notes?:string}|null;customerResponse:"accepted"|"rejected"|null;adminDecision:"accepted"|"rejected"|null;order:{reference:string;stage:string;total:number;paid:number;balance:number}|null;canRespond:boolean;linkExpiresAt:string};
